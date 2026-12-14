@@ -71,7 +71,7 @@ async def health(request):
 async def webhook(request):
     if request.headers.get(
         "X-Telegram-Bot-Api-Secret-Token"
-    ) != SECRET:
+    ) != SECRET:9239896170:AAGZT4deddx6wmu5Iln_LcHtjjRK6H3sLHU
         raise web.HTTPUnauthorized()
 
     data = await request.json()
@@ -82,7 +82,7 @@ async def webhook(request):
 async def startup(app):
     await bot.set_webhook(
         url=f"{BASE_URL}{PATH}",
-        secret_token=SECRET
+        secret_token=9239896170:AAGZT4deddx6wmu5Iln_LcHtjjRK6H3sLHU
     )
 
 async def cleanup(app):
