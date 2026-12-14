@@ -1,23 +1,23 @@
 
 import os
-import hashlib
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import CommandStart
 
 TOKEN = os.getenv("BOT_TOKEN")
-RAW_SECRET = os.getenv("WEBHOOK_SECRET")
-BASE_URL = os.getenv("RENDER_EXTERNAL_URL")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+BASE_URL = os.getenv("APP_URL")
 
-if not TOKEN or not RAW_SECRET or not BASE_URL:
-    raise RuntimeError("Missing required environment variables")
+if not TOKEN or not WEBHOOK_SECRET or not BASE_URL:
+    raise RuntimeError("Missing environment variables")
 
-SECRET = hashlib.sha256(RAW_SECRET.encode()).hexdigest()
-PATH = f"/webhook/{SECRET}"
+BASE_URL = BASE_URL.rstrip("/")
+PATH = "/webhook/" + WEBHOOK_SECRET
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 users = {}
+
 
 @dp.message(CommandStart())
 async def start(message: types.Message):
@@ -27,9 +27,11 @@ async def start(message: types.Message):
 
     if payload.isdigit():
         target = int(payload)
+
         if target == user_id:
             await message.answer("نمی‌تونی به خودت پیام بدی!")
             return
+
         users[user_id] = target
         await message.answer("پیام ناشناست رو بنویس ✉️")
         return
@@ -44,6 +46,7 @@ async def start(message: types.Message):
         f"لینک اختصاصی تو:\n{link}\n\n"
         "این لینک رو برای دوستانت بفرست."
     )
+
 
 @dp.message()
 async def anonymous_message(message: types.Message):
@@ -63,30 +66,43 @@ async def anonymous_message(message: types.Message):
         )
         await message.answer("پیامت ارسال شد ✅")
     except Exception:
-        await message.answer("ارسال نشد؛ طرف هنوز ربات رو فعال نکرده.")
+        await message.answer(
+            "ارسال نشد؛ طرف هنوز ربات رو فعال نکرده."
+        )
+
 
 async def health(request):
     return web.Response(text="Bot is running")
 
+
 async def webhook(request):
     if request.headers.get(
         "X-Telegram-Bot-Api-Secret-Token"
-    ) != SECRET:9239896170:AAGZT4deddx6wmu5Iln_LcHtjjRK6H3sLHU
+    ) != WEBHOOK_SECRET:
         raise web.HTTPUnauthorized()
 
-    data = await request.json()
-    update = types.Update.model_validate(data, context={"bot": bot})
-    await dp.feed_update(bot, update)
+    try:
+        data = await request.json()
+        update = types.Update.model_validate(
+            data, context={"bot": bot}
+        )
+        await dp.feed_update(bot, update)
+    except Exception:
+        raise web.HTTPBadRequest()
+
     return web.Response(text="OK")
+
 
 async def startup(app):
     await bot.set_webhook(
         url=f"{BASE_URL}{PATH}",
-        secret_token=9239896170:AAGZT4deddx6wmu5Iln_LcHtjjRK6H3sLHU
+        secret_token=WEBHOOK_SECRET
     )
+
 
 async def cleanup(app):
     await bot.session.close()
+
 
 app = web.Application()
 app.router.add_get("/", health)
@@ -94,9 +110,10 @@ app.router.add_post(PATH, webhook)
 app.on_startup.append(startup)
 app.on_cleanup.append(cleanup)
 
+
 if __name__ == "__main__":
     web.run_app(
         app,
         host="0.0.0.0",
-        port=int(os.getenv("PORT", "10000"))
+        port=int(os.getenv("PORT", "8080"))
     )
