@@ -109,8 +109,19 @@ async def run() -> None:
         await db.set_consent(call.from_user.id, kind, state == "on")
         await db.add_audit(call.from_user.id, f"consent_{kind}_{state}")
         await call.answer("رضایت ثبت شد." if state == "on" else "لغو شد.")
+        if kind == "anonymous" and call.from_user.id != settings.admin_id:
+            if state == "on" and not await db.is_blocked(call.from_user.id):
+                await db.set_pending_recipient(call.from_user.id, settings.admin_id)
+            elif state == "off":
+                await db.clear_pending_recipient(call.from_user.id)
         if call.message:
-            await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
+            if kind == "anonymous" and state == "on" and call.from_user.id != settings.admin_id:
+                await call.message.answer(
+                    "رضایت فعال شد. حالا پیام یا رسانه‌ات را بفرست؛ "
+                    "فقط صاحب ربات آن را دریافت می‌کند."
+                )
+            else:
+                await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
 
     @dp.message(Command("stop"))
     async def stop(message: Message) -> None:
@@ -305,7 +316,10 @@ async def run() -> None:
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("رضایت پیام ناشناس فعال نیست.")
             return
-        if await db.is_blocked(recipient_id) or not await db.consent(recipient_id, "anonymous"):
+        if await db.is_blocked(recipient_id) or (
+            recipient_id != settings.admin_id
+            and not await db.consent(recipient_id, "anonymous")
+        ):
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("ارسال به این گیرنده در دسترس نیست.")
             return
