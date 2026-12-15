@@ -12,16 +12,6 @@ class Database:
             self.settings.database_url.get_secret_value(),
             min_size=1, max_size=5, command_timeout=15, ssl="require",
         )
-        await self.require_pool().execute("""
-            CREATE TABLE IF NOT EXISTS message_pairs (
-                chat_id BIGINT NOT NULL,
-                message_id BIGINT NOT NULL,
-                peer_chat_id BIGINT NOT NULL,
-                peer_message_id BIGINT NOT NULL,
-                expires_at TIMESTAMPTZ NOT NULL,
-                PRIMARY KEY (chat_id, message_id)
-            )
-        """)
 
     async def close(self) -> None:
         if self.pool:
@@ -89,28 +79,6 @@ class Database:
                WHERE chat_id=$1 AND message_id=$2 AND expires_at > now()""", chat_id, message_id,
         )
         return row["encrypted_sender_id"] if row else None
-
-    async def save_message_pair(
-        self, chat_id: int, message_id: int, peer_chat_id: int,
-        peer_message_id: int, ttl_days: int,
-    ) -> None:
-        await self.require_pool().execute(
-            """INSERT INTO message_pairs(chat_id, message_id, peer_chat_id, peer_message_id, expires_at)
-               VALUES($1,$2,$3,$4,now()+($5 * interval '1 day'))
-               ON CONFLICT(chat_id, message_id) DO UPDATE SET
-                 peer_chat_id=EXCLUDED.peer_chat_id,
-                 peer_message_id=EXCLUDED.peer_message_id,
-                 expires_at=EXCLUDED.expires_at""",
-            chat_id, message_id, peer_chat_id, peer_message_id, ttl_days,
-        )
-
-    async def get_message_pair(self, chat_id: int, message_id: int) -> tuple[int, int] | None:
-        row = await self.require_pool().fetchrow(
-            """SELECT peer_chat_id, peer_message_id FROM message_pairs
-               WHERE chat_id=$1 AND message_id=$2 AND expires_at > now()""",
-            chat_id, message_id,
-        )
-        return (int(row["peer_chat_id"]), int(row["peer_message_id"])) if row else None
 
     async def set_pending_recipient(self, sender_id: int, recipient_id: int) -> None:
         await self.require_pool().execute(
