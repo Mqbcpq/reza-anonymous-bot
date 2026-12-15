@@ -344,7 +344,7 @@ async def run() -> None:
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
             )
-            await message.answer("پیامت به‌صورت ناشناس ارسال شد.")
+            # Successful anonymous delivery stays silent to avoid extra chat messages.
         except Exception:
             log.warning("anonymous_delivery_failed")
             await message.answer("ارسال انجام نشد. مطمئن شو گیرنده ربات را استارت کرده است.")
