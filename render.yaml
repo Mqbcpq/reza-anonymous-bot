@@ -50,3 +50,24 @@ services:
         sync: false
       - key: DASHBOARD_API_TOKEN
         sync: false
+  - type: web
+    name: reza-admin-dashboard
+    runtime: node
+    plan: starter
+    region: ohio
+    rootDir: dashboard
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    envVars:
+      - key: AUTH_SECRET
+        sync: false
+      - key: AUTH_GOOGLE_ID
+        sync: false
+      - key: AUTH_GOOGLE_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: DASHBOARD_API_URL
+        sync: false
+      - key: DASHBOARD_API_TOKEN
+        sync: false
