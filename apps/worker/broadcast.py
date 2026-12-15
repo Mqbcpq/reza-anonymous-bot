@@ -106,6 +106,8 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
 
 async def run() -> None:
     settings = Settings()
+    if settings.bot_token is None:
+        raise RuntimeError("BOT_TOKEN is required to run the broadcast worker")
     pool = await asyncpg.create_pool(
         settings.database_url.get_secret_value(),
         min_size=1, max_size=4, command_timeout=20, ssl="require",
