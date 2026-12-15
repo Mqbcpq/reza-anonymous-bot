@@ -188,3 +188,10 @@ class Database:
              "event_type": r["event_type"], "created_at": r["created_at"].isoformat()}
             for r in rows
         ]
+
+    async def update_report_status(self, report_id: int, status: str) -> bool:
+        result = await self.require_pool().execute(
+            "UPDATE moderation_reports SET status=$2 WHERE id=$1 AND status='open'",
+            report_id, status,
+        )
+        return result.endswith(" 1")
