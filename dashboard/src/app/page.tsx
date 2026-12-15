@@ -5,7 +5,8 @@ import { setUserBlocked, updateReportStatus } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
-type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };\ntype AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
+type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
+type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 
 function Metric({ label, value }: { label: string; value?: number }) {
   return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
@@ -16,18 +17,21 @@ export default async function Home() {
   if (!session?.user?.email) redirect("/login");
 
   let overview: Overview | null = null;
-  let reports: Report[] = [];\n  let users: AdminUser[] = [];
+  let reports: Report[] = [];
+  let users: AdminUser[] = [];
   let audit: Audit[] = [];
   let apiError = "";
   try {
     const [overviewData, reportData, auditData, userData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
-      getAdminData<{ items: Audit[] }>("audit")
+      getAdminData<{ items: Audit[] }>("audit"),
+      getAdminData<{ items: AdminUser[] }>("users")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
-    audit = auditData?.items ?? [];\n    users = userData?.items ?? [];
+    audit = auditData?.items ?? [];
+    users = userData?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
@@ -66,7 +70,7 @@ export default async function Home() {
           <tbody>{audit.map(a => <tr key={a.id}><td>{a.id}</td><td>{a.actor_user_id ?? "سیستم"}</td><td>{a.event_type}</td><td>{new Date(a.created_at).toLocaleString("fa-IR")}</td></tr>)}
           {!audit.length && <tr><td colSpan={4}>رویدادی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
-      <footer>نسخهٔ اولیهٔ مدیریت؛ وضعیت گزارش‌ها و مسدودسازی کاربران قابل تغییر است و محتوای پیام‌ها نمایش یا ذخیره نمی‌شود.</footer>
+      <footer>مدیریت گزارش‌ها و کاربران؛ محتوای پیام‌ها نمایش یا ذخیره نمی‌شود.</footer>
     </main>
   );
 }
