@@ -203,7 +203,7 @@ async def run() -> None:
         if not message.reply_to_message:
             await message.answer("برای گزارش، روی پیام ناشناس موردنظر Reply کن و /report را بفرست.")
             return
-        route = await db.get_route(message.reply_to_message.message_id)
+        route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
             await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
             return
@@ -219,7 +219,7 @@ async def run() -> None:
 
     @dp.message(F.reply_to_message)
     async def reply_to_anonymous(message: Message) -> None:
-        route = await db.get_route(message.reply_to_message.message_id)
+        route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
             return
         try:
