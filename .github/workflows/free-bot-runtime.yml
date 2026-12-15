@@ -22,6 +22,16 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Verify required secrets
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          ADMIN_ID: ${{ secrets.ADMIN_ID }}
+        run: |
+          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID; do
+            if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
+          done
       - name: Run bot and broadcast worker
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
