@@ -30,3 +30,27 @@ export async function updateReportStatus(formData: FormData): Promise<void> {
   if (!response.ok) throw new Error(`Moderation update failed: ${response.status}`);
   revalidatePath("/");
 }
+
+export async function setUserBlocked(formData: FormData): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.email) throw new Error("Unauthorized");
+
+  const rawId = formData.get("userId");
+  const rawBlocked = formData.get("blocked");
+  if (typeof rawId !== "string" || !/^\d{1,18}$/.test(rawId)) throw new Error("Invalid user id");
+  if (rawBlocked !== "true" && rawBlocked !== "false") throw new Error("Invalid block state");
+
+  const base = process.env.DASHBOARD_API_URL;
+  const token = process.env.DASHBOARD_API_TOKEN;
+  if (!base || !token) throw new Error("Dashboard API configuration is missing");
+
+  const endpoint = rawBlocked === "true" ? "block" : "unblock";
+  const response = await fetch(new URL(`/admin/users/${rawId}/${endpoint}`, base), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error(`User moderation failed: ${response.status}`);
+  revalidatePath("/");
+}
