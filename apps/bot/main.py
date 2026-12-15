@@ -106,6 +106,9 @@ async def run() -> None:
     @dp.message(Command("send"))
     async def send_command(message: Message) -> None:
         await db.ensure_user(message.from_user.id)
+        if await db.is_blocked(message.from_user.id):
+            await message.answer("دسترسی ارسال برای این حساب مسدود است.")
+            return
         if not await db.consent(message.from_user.id, "anonymous"):
             await message.answer("ابتدا /consent را بزن و رضایت پیام ناشناس را فعال کن.")
             return
@@ -152,6 +155,42 @@ async def run() -> None:
         await db.add_audit(message.from_user.id, "broadcast_channel_disabled")
         await message.answer("ارسال خودکار از این کانال غیرفعال شد.")
 
+    @dp.message(Command("block"))
+    async def block_sender(message: Message) -> None:
+        if not message.reply_to_message:
+            await message.answer("برای مسدودسازی، روی پیام ناشناس موردنظر Reply کن و /block را بفرست.")
+            return
+        route = await db.get_route(message.reply_to_message.message_id)
+        if not route:
+            await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
+            return
+        try:
+            blocked_id = cipher.decrypt_user_id(route)
+            await db.block_user(blocked_id)
+            await db.add_audit(message.from_user.id, "anonymous_sender_blocked")
+            await message.answer("این فرستنده دیگر نمی‌تواند از طریق ربات برایت پیام بفرستد.")
+        except Exception:
+            await message.answer("مسدودسازی انجام نشد.")
+
+    @dp.message(Command("report"))
+    async def report_sender(message: Message) -> None:
+        if not message.reply_to_message:
+            await message.answer("برای گزارش، روی پیام ناشناس موردنظر Reply کن و /report را بفرست.")
+            return
+        route = await db.get_route(message.reply_to_message.message_id)
+        if not route:
+            await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
+            return
+        try:
+            report_id = await db.add_report(
+                message.from_user.id, route, message.reply_to_message.message_id
+            )
+            await db.add_audit(message.from_user.id, "anonymous_message_reported")
+            await bot.send_message(settings.admin_id, f"گزارش جدید ثبت شد. شناسه گزارش: {report_id}")
+            await message.answer("گزارش ثبت شد. ممنون که اطلاع دادی.")
+        except Exception:
+            await message.answer("ثبت گزارش انجام نشد.")
+
     @dp.message(F.reply_to_message)
     async def reply_to_anonymous(message: Message) -> None:
         route = await db.get_route(message.reply_to_message.message_id)
@@ -177,6 +216,9 @@ async def run() -> None:
     @dp.message(F.chat.type == "private")
     async def anonymous_message(message: Message) -> None:
         if message.from_user.id == settings.admin_id:
+            return
+        if await db.is_blocked(message.from_user.id):
+            await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
         recipient_id = await db.get_pending_recipient(message.from_user.id)
         if recipient_id is None:
