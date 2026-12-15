@@ -119,7 +119,7 @@ async def run() -> None:
         if not await db.consent(recipient_id, "anonymous"):
             await message.answer("گیرنده هنوز دریافت پیام ناشناس را فعال نکرده است.")
             return
-        if not await db.check_rate(message.from_user.id, settings.rate_limit_per_hour):
+        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
         await db.set_pending_recipient(message.from_user.id, recipient_id)
@@ -178,7 +178,7 @@ async def run() -> None:
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
-            await db.add_message_event(message.from_user.id, recipient_id, copied.message_id)
+            await db.add_message_event(\n                cipher.fingerprint(message.from_user.id),\n                cipher.fingerprint(recipient_id),\n                copied.message_id,\n            )
             await message.answer("پیامت به‌صورت ناشناس ارسال شد.")
         except Exception:
             log.warning("anonymous_delivery_failed")
