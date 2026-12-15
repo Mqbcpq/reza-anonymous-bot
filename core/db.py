@@ -105,6 +105,30 @@ class Database:
             "DELETE FROM pending_recipients WHERE sender_user_id=$1", sender_id,
         )
 
+    async def register_channel(self, channel_id: int, enabled: bool = True) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO broadcast_channels(channel_id, enabled) VALUES($1,$2)
+               ON CONFLICT(channel_id) DO UPDATE SET enabled=EXCLUDED.enabled""",
+            channel_id, enabled,
+        )
+
+    async def remove_channel(self, channel_id: int) -> None:
+        await self.require_pool().execute(
+            "UPDATE broadcast_channels SET enabled=FALSE WHERE channel_id=$1", channel_id,
+        )
+
+    async def enqueue_channel_post(self, channel_id: int, message_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO broadcast_jobs(channel_id, source_message_id)
+               SELECT $1,$2 WHERE EXISTS(
+                 SELECT 1 FROM broadcast_channels WHERE channel_id=$1 AND enabled=TRUE
+               )
+               ON CONFLICT(channel_id, source_message_id) DO NOTHING
+               RETURNING id""",
+            channel_id, message_id,
+        )
+        return row is not None
+
     async def add_audit(self, actor_id: int, event: str) -> None:
         await self.require_pool().execute(
             "INSERT INTO audit_events(actor_user_id, event_type) VALUES($1,$2)",
