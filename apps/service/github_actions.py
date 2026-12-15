@@ -1,8 +1,8 @@
 """Time-sliced runner for GitHub Actions' free hosted runners.
 
-The public repository can use standard GitHub-hosted runners without consuming
-private-repository included minutes. Each scheduled run keeps Telegram polling
-and broadcast processing active for just under six hours, then exits cleanly.
+Each scheduled run keeps Telegram polling and broadcast processing active for
+just under six hours, then exits cleanly. GitHub Actions is a best-effort hobby
+runner, not a production hosting guarantee.
 """
 import asyncio
 import logging
@@ -21,16 +21,21 @@ async def main() -> None:
     ]
     try:
         log.info("github_runner_started")
-        await asyncio.sleep(5 * 60 * 60 + 50 * 60)
+        done, _ = await asyncio.wait(
+            tasks,
+            timeout=5 * 60 * 60 + 50 * 60,
+            return_when=asyncio.FIRST_EXCEPTION,
+        )
+        for task in done:
+            task.result()
+        if done:
+            raise RuntimeError("A bot runtime task stopped unexpectedly")
     finally:
         log.info("github_runner_stopping")
         for task in tasks:
             if not task.done():
                 task.cancel()
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for result in results:
-            if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
-                log.error("runner_task_failed error_type=%s", type(result).__name__)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 if __name__ == "__main__":
