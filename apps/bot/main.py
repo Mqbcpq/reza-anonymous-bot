@@ -54,11 +54,30 @@ async def run() -> None:
             if recipient_id == message.from_user.id:
                 await message.answer("نمی‌توانی برای خودت پیام بفرستی.")
                 return
+            await db.ensure_user(message.from_user.id)
+            if await db.is_blocked(message.from_user.id):
+                await message.answer("دسترسی ارسال برای این حساب مسدود است.")
+                return
+            if not await db.consent(message.from_user.id, "anonymous"):
+                await message.answer(
+                    "برای ارسال پیام ناشناس، ابتدا /consent را بزن و دریافت/ارسال پیام ناشناس را فعال کن؛ "
+                    "سپس دوباره لینک را باز کن.",
+                    reply_markup=consent_keyboard(),
+                )
+                return
+            if await db.is_blocked(recipient_id):
+                await message.answer("ارسال به این گیرنده در دسترس نیست.")
+                return
+            if not await db.consent(recipient_id, "anonymous"):
+                await message.answer("این کاربر هنوز دریافت پیام ناشناس را فعال نکرده است.")
+                return
+            if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
+                await message.answer("محدودیت ارسال ساعتی پر شده است.")
+                return
+            await db.set_pending_recipient(message.from_user.id, recipient_id)
             await message.answer(
-                f"برای ارسال پیام ناشناس به این کاربر، دستور زیر را بفرست:\n"
-                f"/send {recipient_id}\n"
-                "پس از آن، پیام یا رسانه‌ات را در پیام بعدی ارسال کن. "
-                "برای استفاده باید رضایت پیام ناشناس را فعال کرده باشی."
+                "حالا پیام یا رسانه‌ات را بفرست؛ آن را به‌صورت ناشناس برای صاحب این لینک ارسال می‌کنم. "
+                "برای لغو، /stop را بفرست."
             )
             return
         await message.answer(
