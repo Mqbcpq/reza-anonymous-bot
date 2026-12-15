@@ -200,6 +200,13 @@ async def run() -> None:
                 "اطلاعیه فقط برای کاربرانی ارسال می‌شود که دریافت اطلاعیه را فعال کرده‌اند."
             )
             return
+        confirmation = (message.text or "").partition(" ")[2].strip().lower()
+        if confirmation != "confirm":
+            await message.answer(
+                "برای جلوگیری از ارسال اشتباهی، ابتدا پیام را بررسی کن. "
+                "اگر مطمئنی، روی همان پیام Reply کن و دستور /broadcast confirm را بفرست."
+            )
+            return
         queued = await db.enqueue_admin_broadcast(
             message.chat.id, message.reply_to_message.message_id
         )
