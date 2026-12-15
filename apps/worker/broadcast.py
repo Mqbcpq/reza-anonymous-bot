@@ -45,7 +45,11 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
     )
     if not rows:
         await pool.execute(
-            """UPDATE broadcast_jobs j SET status='sent'
+            """UPDATE broadcast_jobs j
+               SET status=CASE WHEN EXISTS (
+                   SELECT 1 FROM broadcast_deliveries d
+                   WHERE d.job_id=j.id AND d.status='failed'
+               ) THEN 'failed' ELSE 'sent' END
                WHERE j.status='processing'
                AND NOT EXISTS (
                  SELECT 1 FROM broadcast_deliveries d
@@ -103,9 +107,15 @@ async def run() -> None:
         min_size=1, max_size=4, command_timeout=20, ssl="require",
     )
     bot = Bot(settings.bot_token.get_secret_value())
+    last_cleanup = 0.0
     try:
         while True:
             try:
+                now = asyncio.get_running_loop().time()
+                if now - last_cleanup >= 60:
+                    await pool.execute("DELETE FROM reply_routes_v2 WHERE expires_at <= now()")
+                    await pool.execute("DELETE FROM pending_recipients WHERE expires_at <= now()")
+                    last_cleanup = now
                 job = await claim_one(pool)
                 if job:
                     log.info("broadcast_job_claimed job_id=%s", job["id"])
