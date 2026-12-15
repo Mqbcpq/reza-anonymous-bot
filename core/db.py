@@ -64,7 +64,7 @@ class Database:
                VALUES($1,$2,$3)""", sender_fingerprint, recipient_fingerprint, route_id,
         )
 
-    async def save_route(self, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
+    async def save_route(self, chat_id: int, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO reply_routes_v2(message_id, encrypted_sender_id, expires_at)
                VALUES($1,$2,now()+($3 * interval '1 day'))
@@ -73,10 +73,10 @@ class Database:
             message_id, encrypted_sender, ttl_days,
         )
 
-    async def get_route(self, message_id: int) -> str | None:
+    async def get_route(self, chat_id: int, message_id: int) -> str | None:
         row = await self.require_pool().fetchrow(
-            """SELECT encrypted_sender_id FROM reply_routes_v2
-               WHERE message_id=$1 AND expires_at > now()""", message_id,
+            """SELECT encrypted_sender_id FROM reply_routes_v3
+               WHERE chat_id=$1 AND message_id=$2 AND expires_at > now()""", chat_id, message_id,
         )
         return row["encrypted_sender_id"] if row else None
 
