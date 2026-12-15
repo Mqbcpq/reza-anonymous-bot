@@ -1,0 +1,22 @@
+import pytest
+
+from core.market import convert_usdt_quote
+
+
+def test_usdt_quote_conversion_uses_independent_local_rates():
+    price_toman, price_usd = convert_usdt_quote(
+        price_usdt=100.0,
+        usdt_toman=61000.0,
+        usd_toman=60000.0,
+    )
+    assert price_toman == 6_100_000.0
+    assert price_usd == pytest.approx(101.6666666667)
+
+
+@pytest.mark.parametrize(
+    "price_usdt,usdt_toman,usd_toman",
+    [(0, 61000, 60000), (1, 0, 60000), (1, 61000, -1)],
+)
+def test_market_conversion_rejects_non_positive_values(price_usdt, usdt_toman, usd_toman):
+    with pytest.raises(ValueError):
+        convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
