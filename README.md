@@ -12,7 +12,7 @@ Privacy-first Telegram anonymous messaging, optional channel announcements, and 
 2. Install dependencies: `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`.
 4. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
-5. Apply migrations `001`, `002`, and `003` in order.
+5. Apply migrations `001` through `005` in order.
 6. Start the bot: `python -m apps.bot.main`.
 7. Start the broadcast worker separately: `python -m apps.worker.broadcast`.
 8. Start the API: `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000`.
@@ -54,7 +54,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 Never commit secrets or send them in chat.
 
 ## Current limitations before production
-- The Next.js admin dashboard and secure administrator login/MFA are not implemented yet.
+- The Next.js admin dashboard and secure administrator login/MFA are not implemented yet. The API now exposes token-protected, read-only overview, moderation report, and audit endpoints.
 - Favorites, price alerts, chart history, and advanced moderation review UI are not implemented yet.
 - Telegram/market provider end-to-end tests and load tests are still required.
 - Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
