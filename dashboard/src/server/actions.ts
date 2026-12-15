@@ -36,7 +36,7 @@ export async function blockReportedSender(formData: FormData): Promise<void> {
   if (!session?.user?.email) throw new Error("Unauthorized");
 
   const rawId = formData.get("reportId");
-  if (typeof rawId !== "string" || !/^\\d{1,18}$/.test(rawId)) throw new Error("Invalid report id");
+  if (typeof rawId !== "string" || !/^\d{1,18}$/.test(rawId)) throw new Error("Invalid report id");
 
   const base = process.env.DASHBOARD_API_URL;
   const token = process.env.DASHBOARD_API_TOKEN;
