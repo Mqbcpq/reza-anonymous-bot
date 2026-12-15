@@ -29,6 +29,8 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
+- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`; only users with active announcement consent are recipients.
+- `/help` command with the user-facing command guide.
 - Queue-based channel post fan-out to users who explicitly opted into announcements.
 - Broadcast retry tracking, consent re-check before delivery, and automatic expiry cleanup.
 - Market summary API at `GET /market/summary` and bot command `/price`.
@@ -59,6 +61,7 @@ Never commit secrets or send them in chat.
 - `.github/workflows/free-bot-runtime.yml` starts the bot and broadcast worker every six hours. Each run is capped at just under six hours and exits cleanly before the next scheduled run.
 - This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
+- GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
 - The Neon database remains the persistent store; migrations 001–005 were previously applied. No paid Render services are used.
 
@@ -72,10 +75,10 @@ Never commit secrets or send them in chat.
 
 ## Current limitations before production
 - The dashboard and Google OAuth allowlist are implemented, but identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. Admin API endpoints are bearer-token protected.
-- Favorites, price alerts, chart history, and advanced moderation review UI are not implemented yet.
+- Favorites, price alerts, and chart history are not implemented yet. The moderation dashboard can now block the reported sender without exposing the encrypted sender ID to the browser.
 - Telegram/market provider end-to-end tests, database integration tests, and load tests are still required.
 - Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
 - The NerkhAra market adapter must be verified against live responses in the deployed environment.
-- The free Render service still needs its first deployment and environment secrets; production behavior and uptime have not yet been verified.
+- The API and dashboard still need deployment and private environment secrets; production behavior and uptime have not yet been verified.
 
 Do not treat the repository as a fully production-certified system until the remaining checks and dashboard work are complete.
