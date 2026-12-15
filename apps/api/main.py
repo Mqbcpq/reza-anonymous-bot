@@ -1,20 +1,42 @@
+import hmac
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from core.config import Settings
+from core.db import Database
 from core.market import MarketProvider
 
-
+settings = Settings()
+db = Database(settings)
 market = MarketProvider()
+bearer = HTTPBearer(auto_error=False)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    await market.close()
+    await db.connect()
+    try:
+        yield
+    finally:
+        await market.close()
+        await db.close()
 
 
-app = FastAPI(title="Reza Anonymous Bot API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Reza Anonymous Bot API", version="0.3.0", lifespan=lifespan)
+
+
+async def require_dashboard_admin(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> None:
+    expected = settings.dashboard_api_token
+    if expected is None or not expected.get_secret_value():
+        raise HTTPException(status_code=503, detail="Dashboard API authentication is not configured")
+    supplied = credentials.credentials if credentials else ""
+    if not hmac.compare_digest(supplied, expected.get_secret_value()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @app.get("/health")
@@ -32,8 +54,32 @@ async def market_summary() -> dict:
     try:
         return await market.summary()
     except Exception as exc:
-        # Never return a stale or unverified quote as live data.
-        raise HTTPException(
-            status_code=503,
-            detail="Market data is temporarily unavailable or outside the freshness window.",
-        ) from exc
+        raise HTTPException(status_code=503, detail="Market data is temporarily unavailable or outside the freshness window.") from exc
+
+
+@app.get("/admin/overview", dependencies=[Depends(require_dashboard_admin)])
+async def admin_overview() -> dict:
+    try:
+        return await db.dashboard_overview()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Dashboard data is temporarily unavailable") from exc
+
+
+@app.get("/admin/moderation/reports", dependencies=[Depends(require_dashboard_admin)])
+async def moderation_reports(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_reports(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Moderation data is temporarily unavailable") from exc
+
+
+@app.get("/admin/audit", dependencies=[Depends(require_dashboard_admin)])
+async def audit_events(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_audit(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Audit data is temporarily unavailable") from exc
