@@ -6,14 +6,8 @@ from typing import Any
 
 import httpx
 
-
 BASE_URL = "https://nerkhara.com/api/v1"
-ASSETS = {
-    "BTC": "btc",
-    "ETH": "eth",
-    "USDT": "usdt",
-    "SOL": "sol",
-}
+ASSETS = {"BTC": "btc", "ETH": "eth", "USDT": "usdt", "SOL": "sol"}
 
 
 def _unwrap(payload: dict[str, Any]) -> dict[str, Any]:
@@ -74,22 +68,26 @@ class MarketProvider:
         for symbol, asset_id in ASSETS.items():
             item = await self._fetch(asset_id)
             unit = str(item.get("unit", "")).upper()
-            usd_price_asset = float(item["price"]) if unit == "USD" else None
             if symbol == "USDT" and unit in {"IRT", "TOMAN"}:
                 toman = float(item["price"])
-                usd_value = float(item.get("price_usd") or 1.0)
+                usd_value = toman / usd_price
+                low_usd = high_usd = None
             else:
-                if usd_price_asset is None or usd_price_asset <= 0:
+                if unit != "USD":
                     raise ValueError(f"{symbol} provider quote is not in USD")
-                usd_value = usd_price_asset
+                usd_value = float(item["price"])
+                if usd_value <= 0:
+                    raise ValueError(f"{symbol} provider returned a non-positive price")
                 toman = usd_value * usd_price
+                low_usd = item.get("low_24h")
+                high_usd = item.get("high_24h")
             assets.append({
                 "symbol": symbol,
                 "price_usd": usd_value,
                 "price_toman": toman,
                 "change_24h_pct": item.get("change_pct"),
-                "low_24h_usd": item.get("low_24h") if unit == "USD" else None,
-                "high_24h_usd": item.get("high_24h") if unit == "USD" else None,
+                "low_24h_usd": low_usd,
+                "high_24h_usd": high_usd,
                 "source": "NerkhAra",
                 "observed_at": item["_observed_at"],
             })
