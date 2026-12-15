@@ -10,10 +10,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from core.config import Settings
 from core.db import Database
 from core.market import MarketProvider
+from core.privacy import RouteCipher
 
 settings = Settings()
 db = Database(settings)
 market = MarketProvider()
+cipher = RouteCipher(settings)
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -43,7 +45,11 @@ async def require_dashboard_admin(
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    try:
+        await db.require_pool().fetchval("SELECT 1")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database is unavailable") from exc
+    return {"status": "ok", "database": "ok"}
 
 
 @app.get("/")
@@ -164,6 +170,27 @@ async def audit_events(limit: int = 50) -> dict:
 
 class ReportStatusUpdate(BaseModel):
     status: Literal["reviewed", "dismissed"]
+
+
+@app.post("/admin/moderation/reports/{report_id}/block-sender", dependencies=[Depends(require_dashboard_admin)])
+async def block_reported_sender(report_id: int) -> dict:
+    if report_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid report id")
+    try:
+        encrypted_sender = await db.report_encrypted_sender(report_id)
+        if not encrypted_sender:
+            raise HTTPException(status_code=404, detail="Open report not found")
+        reported_user_id = cipher.decrypt_user_id(encrypted_sender)
+        if reported_user_id == settings.admin_id:
+            raise HTTPException(status_code=409, detail="The configured admin account cannot be blocked")
+        await db.block_user(reported_user_id, "moderation_report")
+        await db.update_report_status(report_id, "reviewed")
+        await db.add_audit(settings.admin_id, "moderation_report_sender_blocked")
+        return {"updated": True, "report_id": report_id, "status": "reviewed", "sender_blocked": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not apply moderation action") from exc
 
 
 @app.post("/admin/moderation/reports/{report_id}/status", dependencies=[Depends(require_dashboard_admin)])
