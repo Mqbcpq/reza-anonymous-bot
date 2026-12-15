@@ -53,7 +53,16 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Never commit secrets or send them in chat.
 
-## Free hosting layout\n\n- `render.yaml` defines exactly one `plan: free` web service; no paid workers, paid API, or paid dashboard services are created.\n- `apps.service.main` runs the Telegram polling bot, broadcast worker, and a minimal HTTP health listener in the same process.\n- Render Free services can sleep after 15 minutes without inbound traffic and may restart. The GitHub Actions workflow `free-service-keepalive.yml` pings the health endpoint every 10 minutes when the repository secret `RENDER_HEALTH_URL` is configured. This is best-effort, not an uptime guarantee.\n- Render provides 750 free instance hours per workspace each calendar month. One continuously warm service uses almost all of that allowance; do not add another always-on Render service.\n- The API and Next.js dashboard remain in the repository but are not deployed in this free layout. The bot's core messaging and broadcast functions run without them.\n- Set `RENDER_HEALTH_URL` to `https://YOUR-SERVICE.onrender.com/health` in GitHub Actions repository secrets after the free service is created.\n\n## Admin dashboard
+## Free hosting layout
+
+- `render.yaml` defines exactly one `plan: free` web service; no paid workers, paid API, or paid dashboard services are created.
+- `apps.service.main` runs the Telegram polling bot, broadcast worker, and a minimal HTTP health listener in the same process.
+- Render Free services can sleep after 15 minutes without inbound traffic and may restart. The GitHub Actions workflow `free-service-keepalive.yml` pings the health endpoint every 10 minutes when the repository secret `RENDER_HEALTH_URL` is configured. This is best-effort, not an uptime guarantee.
+- Render provides 750 free instance hours per workspace each calendar month. One continuously warm service uses almost all of that allowance; do not add another always-on Render service.
+- The API and Next.js dashboard remain in the repository but are not deployed in this free layout. The bot's core messaging and broadcast functions run without them.
+- Set `RENDER_HEALTH_URL` to `https://YOUR-SERVICE.onrender.com/health` in GitHub Actions repository secrets after the free service is created.
+
+## Admin dashboard
 - Next.js dashboard in `dashboard/` provides server-rendered overview metrics, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
 - Google OAuth is restricted to the exact verified `ADMIN_EMAIL`; the API bearer token is used only on the server and is never exposed to browser code.
 - Configure identity-provider MFA for the allowlisted Google account before enabling access. OAuth alone does not prove MFA was used for a given login.
