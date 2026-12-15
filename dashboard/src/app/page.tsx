@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
-import { updateReportStatus } from "../server/actions";
+import { setUserBlocked, updateReportStatus } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
-type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
+type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };\ntype AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 
 function Metric({ label, value }: { label: string; value?: number }) {
   return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
@@ -16,18 +16,18 @@ export default async function Home() {
   if (!session?.user?.email) redirect("/login");
 
   let overview: Overview | null = null;
-  let reports: Report[] = [];
+  let reports: Report[] = [];\n  let users: AdminUser[] = [];
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    const [overviewData, reportData, auditData] = await Promise.all([
+    const [overviewData, reportData, auditData, userData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
-    audit = auditData?.items ?? [];
+    audit = auditData?.items ?? [];\n    users = userData?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
@@ -51,6 +51,11 @@ export default async function Home() {
         <Metric label="ارسال‌های در حال پردازش" value={overview?.processing_broadcasts}/>
         <Metric label="ارسال‌های ناموفق" value={overview?.failed_broadcasts}/>
       </div></section>
+      <section className="panel"><h2>مدیریت کاربران</h2>
+        <div className="table-wrap"><table><thead><tr><th>شناسه کاربر</th><th>رضایت ناشناس</th><th>رضایت اطلاعیه</th><th>آخرین فعالیت</th><th>وضعیت</th><th>اقدام</th></tr></thead>
+          <tbody>{users.map(u => <tr key={u.user_id}><td>{u.user_id}</td><td>{u.anonymous_enabled ? "فعال" : "غیرفعال"}</td><td>{u.broadcast_enabled ? "فعال" : "غیرفعال"}</td><td>{new Date(u.last_seen_at).toLocaleString("fa-IR")}</td><td>{u.blocked ? "مسدود" : "فعال"}</td><td><form action={setUserBlocked}><input type="hidden" name="userId" value={u.user_id}/><input type="hidden" name="blocked" value={u.blocked ? "false" : "true"}/><button className={u.blocked ? "small secondary" : "small danger"} type="submit">{u.blocked ? "رفع مسدودی" : "مسدودسازی"}</button></form></td></tr>)}
+          {!users.length && <tr><td colSpan={6}>کاربری برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
+      </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th><th>اقدام</th></tr></thead>
           <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td><td>{r.status === "open" ? <div className="actions"><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="reviewed"/><button className="small secondary" type="submit">بررسی شد</button></form><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="dismissed"/><button className="small danger" type="submit">رد گزارش</button></form></div> : "—"}</td></tr>)}
@@ -61,7 +66,7 @@ export default async function Home() {
           <tbody>{audit.map(a => <tr key={a.id}><td>{a.id}</td><td>{a.actor_user_id ?? "سیستم"}</td><td>{a.event_type}</td><td>{new Date(a.created_at).toLocaleString("fa-IR")}</td></tr>)}
           {!audit.length && <tr><td colSpan={4}>رویدادی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
-      <footer>نسخهٔ اولیهٔ مدیریت؛ فقط وضعیت گزارش‌ها قابل تغییر است و محتوای پیام‌ها نمایش یا ذخیره نمی‌شود.</footer>
+      <footer>نسخهٔ اولیهٔ مدیریت؛ وضعیت گزارش‌ها و مسدودسازی کاربران قابل تغییر است و محتوای پیام‌ها نمایش یا ذخیره نمی‌شود.</footer>
     </main>
   );
 }
