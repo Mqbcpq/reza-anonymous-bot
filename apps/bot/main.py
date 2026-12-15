@@ -53,14 +53,22 @@ async def run() -> None:
             "سلام! به ربات پیام ناشناس خوش آمدی.\n"
             "/consent — مدیریت رضایت‌ها\n"
             "/privacy — حریم خصوصی\n"
-            "/myid — لینک اختصاصی دریافت پیام"
-        , reply_markup=consent_keyboard())
+            "/myid — لینک اختصاصی دریافت پیام",
+            reply_markup=consent_keyboard(),
+        )
 
     @dp.message(Command("myid"))
     async def myid(message: Message) -> None:
         me = await bot.get_me()
         await message.answer(
             f"لینک اختصاصی تو:\nhttps://t.me/{me.username}?start=to_{message.from_user.id}"
+        )
+
+    @dp.message(Command("consent"))
+    async def consent(message: Message) -> None:
+        await message.answer(
+            "رضایت پیام ناشناس و اطلاعیه کانال مستقل هستند. هرکدام را جداگانه فعال کن.",
+            reply_markup=consent_keyboard(),
         )
 
     @dp.callback_query(F.data.startswith("consent:"))
@@ -72,13 +80,6 @@ async def run() -> None:
         await call.answer("رضایت ثبت شد." if state == "on" else "لغو شد.")
         if call.message:
             await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
-
-    @dp.message(Command("consent"))
-    async def consent(message: Message) -> None:
-        await message.answer(
-            "رضایت پیام ناشناس و اطلاعیه کانال مستقل هستند. هرکدام را جداگانه فعال کن.",
-            reply_markup=consent_keyboard(),
-        )
 
     @dp.message(Command("stop"))
     async def stop(message: Message) -> None:
@@ -125,6 +126,32 @@ async def run() -> None:
         await db.set_pending_recipient(message.from_user.id, recipient_id)
         await message.answer("حالا پیام یا رسانه‌ات را در پیام بعدی بفرست. این انتخاب ۱۰ دقیقه اعتبار دارد.")
 
+    @dp.message(Command("addchannel"))
+    async def add_channel(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        try:
+            channel_id = int((message.text or "").split(maxsplit=1)[1])
+        except (ValueError, IndexError):
+            await message.answer("فرمت: /addchannel -1001234567890")
+            return
+        await db.register_channel(channel_id, True)
+        await db.add_audit(message.from_user.id, "broadcast_channel_enabled")
+        await message.answer("کانال ثبت شد. ربات باید در آن کانال دسترسی مدیر و دریافت پست‌ها را داشته باشد.")
+
+    @dp.message(Command("removechannel"))
+    async def remove_channel(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        try:
+            channel_id = int((message.text or "").split(maxsplit=1)[1])
+        except (ValueError, IndexError):
+            await message.answer("فرمت: /removechannel -1001234567890")
+            return
+        await db.remove_channel(channel_id)
+        await db.add_audit(message.from_user.id, "broadcast_channel_disabled")
+        await message.answer("ارسال خودکار از این کانال غیرفعال شد.")
+
     @dp.message(F.reply_to_message)
     async def reply_to_anonymous(message: Message) -> None:
         route = await db.get_route(message.reply_to_message.message_id)
@@ -162,7 +189,7 @@ async def run() -> None:
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("ارسال به این گیرنده در دسترس نیست.")
             return
-        if not await db.check_rate(message.from_user.id, settings.rate_limit_per_hour):
+        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
@@ -178,7 +205,11 @@ async def run() -> None:
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
-            await db.add_message_event(\n                cipher.fingerprint(message.from_user.id),\n                cipher.fingerprint(recipient_id),\n                copied.message_id,\n            )
+            await db.add_message_event(
+                cipher.fingerprint(message.from_user.id),
+                cipher.fingerprint(recipient_id),
+                copied.message_id,
+            )
             await message.answer("پیامت به‌صورت ناشناس ارسال شد.")
         except Exception:
             log.warning("anonymous_delivery_failed")
@@ -186,8 +217,7 @@ async def run() -> None:
 
     @dp.channel_post()
     async def channel_post(message: Message) -> None:
-        # Broadcast fan-out is intentionally disabled until the queue worker is deployed.
-        return
+        await db.enqueue_channel_post(message.chat.id, message.message_id)
 
     try:
         await dp.start_polling(
