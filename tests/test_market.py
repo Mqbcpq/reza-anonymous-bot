@@ -20,3 +20,12 @@ def test_usdt_quote_conversion_uses_independent_local_rates():
 def test_market_conversion_rejects_non_positive_values(price_usdt, usdt_toman, usd_toman):
     with pytest.raises(ValueError):
         convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
+
+@pytest.mark.parametrize(
+    "price_usdt,usdt_toman,usd_toman",
+    [(float("nan"), 61000, 60000), (float("inf"), 61000, 60000),
+     (100, float("inf"), 60000), (100, 61000, float("nan"))],
+)
+def test_market_conversion_rejects_non_finite_values(price_usdt, usdt_toman, usd_toman):
+    with pytest.raises(ValueError):
+        convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
