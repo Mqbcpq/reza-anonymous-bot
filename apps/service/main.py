@@ -29,13 +29,13 @@ async def handle_health(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         payload = json.dumps(
             {"service": "reza-anonymous-bot", "status": "ok" if status.startswith("200") else "not_found"}
         ).encode()
-        writer.write(
+        headers = (
             f"HTTP/1.1 {status}\r\n"
             "Content-Type: application/json\r\n"
             f"Content-Length: {len(payload)}\r\n"
-            "Connection: close\r\n\r\n".encode()
-            + payload
-        )
+            "Connection: close\r\n\r\n"
+        ).encode()
+        writer.write(headers + payload)
         await writer.drain()
     except (asyncio.TimeoutError, ConnectionError, OSError):
         pass
