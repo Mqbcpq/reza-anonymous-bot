@@ -67,6 +67,41 @@ async def admin_overview() -> dict:
         raise HTTPException(status_code=503, detail="Dashboard data is temporarily unavailable") from exc
 
 
+@app.get("/admin/market/summary", dependencies=[Depends(require_dashboard_admin)])
+async def admin_market_summary() -> dict:
+    try:
+        return await market.summary()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Market data is unavailable or stale") from exc
+
+
+@app.get("/admin/channels", dependencies=[Depends(require_dashboard_admin)])
+async def admin_channels() -> dict:
+    try:
+        return {"items": await db.dashboard_channels()}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Channel settings are unavailable") from exc
+
+
+class ChannelStatusUpdate(BaseModel):
+    enabled: bool
+
+
+@app.post("/admin/channels/{channel_id}/status", dependencies=[Depends(require_dashboard_admin)])
+async def update_channel_status(channel_id: int, payload: ChannelStatusUpdate) -> dict:
+    if channel_id == 0:
+        raise HTTPException(status_code=422, detail="Invalid channel id")
+    try:
+        if payload.enabled:
+            await db.register_channel(channel_id, True)
+        else:
+            await db.remove_channel(channel_id)
+        await db.add_audit(settings.admin_id, "broadcast_channel_enabled" if payload.enabled else "broadcast_channel_disabled")
+        return {"updated": True, "channel_id": channel_id, "enabled": payload.enabled}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Channel settings update failed") from exc
+
+
 @app.get("/admin/users", dependencies=[Depends(require_dashboard_admin)])
 async def admin_users(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
