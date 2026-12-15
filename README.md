@@ -1,35 +1,40 @@
 # Reza Anonymous Bot
 
-A privacy-first Telegram anonymous messaging bot with an opt-in channel announcement system, market-data display, and an administrative web dashboard.
+Privacy-first Telegram bot project. This repository is under active implementation and is not yet production-ready.
 
-## Planned stack
+## Stack
+- Python 3.12, aiogram 3, FastAPI
+- Neon PostgreSQL
+- Render worker and API web service
 
-- Telegram bot: Python, aiogram 3
-- API: FastAPI
-- Web dashboard: Next.js + TypeScript
-- Database: Neon PostgreSQL
-- Queue/cache: Redis-compatible Valkey
-- Hosting: Render
+## Local setup
+1. Create a virtual environment and install `requirements.txt`.
+2. Copy `.env.example` to `.env`.
+3. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
+4. Apply `migrations/001_privacy_first_schema.sql` to a development database.
+5. Run `python -m apps.bot.main` for the bot.
+6. Run `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000` for the API.
 
-## Privacy principles
+Generate a Fernet encryption key:
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
 
-- Anonymous message content and media are not persisted in the application database or application logs.
-- Sender identifiers are retained only as encrypted, short-lived reply-routing data.
-- Anonymous messaging consent and announcement consent are separate, explicit opt-ins.
-- Users can withdraw the relevant consent using the bot commands.
-- Logs and audit events must avoid message content and unnecessary personal data.
+## Privacy
+- Message content and media are not inserted into application tables or logged by application code.
+- Sender IDs used for reply routing are encrypted and expire.
+- Anonymous messaging and channel announcements use separate consent records.
+- Message metadata is retained for rate limiting and audit without content.
+- Never commit tokens, database URLs, or encryption keys.
 
-## Core modules
+## Implemented foundation
+- Explicit opt-in for anonymous messaging and broadcast notices.
+- /stop and /unsubscribe consent withdrawal.
+- /privacy and /myid.
+- Text/media copy-based anonymous delivery and reply routing with encrypted sender IDs.
+- Hourly sender rate limit and expiring pending recipient selection.
+- FastAPI health endpoint.
+- Additive database migration.
 
-- Anonymous messaging and moderation
-- Consent and privacy controls
-- Channel broadcast queue
-- Market-data collection and normalization
-- Admin API and dashboard
-- Background workers and scheduled cleanup
-
-## Deployment
-
-Configuration and secrets must be supplied through the hosting provider's secret/environment-variable settings. Never commit bot tokens, database URLs, encryption keys, or webhook secrets.
-
-The initial implementation and deployment configuration will be added incrementally.
+## Not yet production-ready
+Broadcast fan-out worker, live market data providers, alert scheduler, dashboard authentication/UI, abuse-reporting workflow, comprehensive tests, and production deployment verification remain to be completed. Do not announce this bot as fully operational until these are implemented and tested.
