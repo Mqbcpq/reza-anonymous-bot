@@ -1,6 +1,9 @@
 name: Run free Telegram bot
 
 on:
+  push:
+    branches:
+      - main
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
