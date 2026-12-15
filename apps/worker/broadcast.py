@@ -1,0 +1,127 @@
+import asyncio
+import logging
+
+import asyncpg
+from aiogram import Bot
+from pydantic import ValidationError
+
+from core.config import Settings
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+log = logging.getLogger("reza.broadcast")
+
+
+async def claim_one(conn: asyncpg.Connection):
+    async with conn.transaction():
+        job = await conn.fetchrow(
+            """SELECT id, channel_id, source_message_id
+               FROM broadcast_jobs WHERE status='queued'
+               ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1"""
+        )
+        if not job:
+            return None
+        await conn.execute(
+            "UPDATE broadcast_jobs SET status='processing' WHERE id=$1", job["id"]
+        )
+        await conn.execute(
+            """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
+               SELECT $1, c.user_id
+               FROM consent_records c
+               WHERE c.consent_type='broadcast' AND c.enabled=TRUE
+               ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
+            job["id"],
+        )
+        return dict(job)
+
+
+async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> bool:
+    rows = await pool.fetch(
+        """SELECT d.id, d.job_id, d.recipient_user_id, j.channel_id, j.source_message_id
+           FROM broadcast_deliveries d
+           JOIN broadcast_jobs j ON j.id=d.job_id
+           WHERE d.status='queued' AND j.status='processing'
+           ORDER BY d.id LIMIT $1""",
+        batch_size,
+    )
+    if not rows:
+        await pool.execute(
+            """UPDATE broadcast_jobs j SET status='sent'
+               WHERE j.status='processing'
+               AND NOT EXISTS (
+                 SELECT 1 FROM broadcast_deliveries d
+                 WHERE d.job_id=j.id AND d.status='queued'
+               )"""
+        )
+        return False
+
+    for row in rows:
+        try:
+            # Re-check consent immediately before delivery so an unsubscribe is respected.
+            allowed = await pool.fetchval(
+                """SELECT enabled FROM consent_records
+                   WHERE user_id=$1 AND consent_type='broadcast'""",
+                row["recipient_user_id"],
+            )
+            if not allowed:
+                await pool.execute(
+                    "UPDATE broadcast_deliveries SET status='failed', last_error_code='consent_revoked', updated_at=now() WHERE id=$1",
+                    row["id"],
+                )
+                continue
+
+            await bot.copy_message(
+                chat_id=row["recipient_user_id"],
+                from_chat_id=row["channel_id"],
+                message_id=row["source_message_id"],
+            )
+            await pool.execute(
+                """UPDATE broadcast_deliveries
+                   SET status='sent', attempts=attempts+1, updated_at=now()
+                   WHERE id=$1""",
+                row["id"],
+            )
+        except Exception as exc:
+            # Keep only the exception class, never message text or Telegram payloads.
+            code = type(exc).__name__[:40]
+            await pool.execute(
+                """UPDATE broadcast_deliveries
+                   SET attempts=attempts+1,
+                       status=CASE WHEN attempts+1 >= 5 THEN 'failed' ELSE 'queued' END,
+                       last_error_code=$2, updated_at=now()
+                   WHERE id=$1""",
+                row["id"], code,
+            )
+            log.warning("broadcast_delivery_failed error_type=%s", code)
+        await asyncio.sleep(1.1)
+    return True
+
+
+async def run() -> None:
+    settings = Settings()
+    pool = await asyncpg.create_pool(
+        settings.database_url.get_secret_value(),
+        min_size=1, max_size=4, command_timeout=20, ssl="require",
+    )
+    bot = Bot(settings.bot_token.get_secret_value())
+    try:
+        while True:
+            try:
+                job = await claim_one(pool)
+                if job:
+                    log.info("broadcast_job_claimed job_id=%s", job["id"])
+                worked = await deliver_batch(pool, bot)
+                if not job and not worked:
+                    await asyncio.sleep(2)
+            except Exception as exc:
+                log.error("broadcast_worker_cycle_failed error_type=%s", type(exc).__name__)
+                await asyncio.sleep(5)
+    finally:
+        await bot.session.close()
+        await pool.close()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run())
+    except ValidationError:
+        log.error("Required worker configuration is missing or invalid.")
