@@ -77,7 +77,14 @@ async def run() -> None:
 
     @dp.callback_query(F.data.startswith("consent:"))
     async def consent_callback(call: CallbackQuery) -> None:
-        _, kind, state = call.data.split(":")
+        parts = (call.data or "").split(":")
+        if len(parts) != 3 or parts[0] != "consent":
+            await call.answer("درخواست نامعتبر است.", show_alert=True)
+            return
+        _, kind, state = parts
+        if kind not in {"anonymous", "broadcast"} or state not in {"on", "off"}:
+            await call.answer("درخواست نامعتبر است.", show_alert=True)
+            return
         await db.ensure_user(call.from_user.id)
         await db.set_consent(call.from_user.id, kind, state == "on")
         await db.add_audit(call.from_user.id, f"consent_{kind}_{state}")
