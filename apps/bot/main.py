@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher, F
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from pydantic import ValidationError
@@ -234,7 +235,7 @@ async def run() -> None:
     async def reply_to_anonymous(message: Message) -> None:
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
-            return
+            raise SkipHandler
         try:
             other_user_id = cipher.decrypt_user_id(route)
             copied = await bot.copy_message(
