@@ -1,0 +1,33 @@
+name: Run free Telegram bot
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: reza-anonymous-bot-runtime
+  cancel-in-progress: true
+
+jobs:
+  bot:
+    # Public repositories get standard GitHub-hosted runner usage at no charge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run bot and broadcast worker
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          RATE_LIMIT_PER_HOUR: "20"
+          REPLY_ROUTE_TTL_DAYS: "7"
+        run: python -m apps.service.github_actions
