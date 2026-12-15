@@ -65,8 +65,25 @@ async def run() -> None:
             "سلام! به ربات پیام ناشناس خوش آمدی.\n"
             "/consent — مدیریت رضایت‌ها\n"
             "/privacy — حریم خصوصی\n"
-            "/myid — لینک اختصاصی دریافت پیام",
+            "/myid — لینک اختصاصی دریافت پیام\\n"
+            "/help — راهنمای کامل",
             reply_markup=consent_keyboard(),
+        )
+
+    @dp.message(Command("help"))
+    async def help_command(message: Message) -> None:
+        await message.answer(
+            "راهنمای ربات\\n"
+            "/myid — دریافت لینک اختصاصی\\n"
+            "/send شناسه — انتخاب گیرنده و ارسال پیام ناشناس\\n"
+            "/consent — تنظیم رضایت پیام ناشناس و اطلاعیه‌ها\\n"
+            "/stop — توقف دریافت پیام ناشناس\\n"
+            "/unsubscribe — لغو اطلاعیه‌ها\\n"
+            "/block — مسدودسازی فرستنده با Reply به پیام\\n"
+            "/report — گزارش پیام با Reply به پیام\\n"
+            "/privacy — توضیح حریم خصوصی\\n"
+            "/price — مشاهده نرخ‌های بازار\\n"
+            "برای دریافت پیام، لینک /myid را با دیگران به اشتراک بگذار."
         )
 
     @dp.message(Command("myid"))
@@ -168,6 +185,29 @@ async def run() -> None:
             return
         await db.set_pending_recipient(message.from_user.id, recipient_id)
         await message.answer("حالا پیام یا رسانه‌ات را در پیام بعدی بفرست. این انتخاب ۱۰ دقیقه اعتبار دارد.")
+
+    @dp.message(Command("broadcast"))
+    async def admin_broadcast(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        if message.chat.type != "private":
+            await message.answer("برای جلوگیری از ارسال اشتباه، این دستور را فقط در گفت‌وگوی خصوصی ربات اجرا کن.")
+            return
+        if not message.reply_to_message:
+            await message.answer(
+                "برای ارسال اطلاعیه، ابتدا پیام یا رسانه موردنظر را برای ربات بفرست، "
+                "سپس روی همان پیام Reply کن و /broadcast را ارسال کن. "
+                "اطلاعیه فقط برای کاربرانی ارسال می‌شود که دریافت اطلاعیه را فعال کرده‌اند."
+            )
+            return
+        queued = await db.enqueue_admin_broadcast(
+            message.chat.id, message.reply_to_message.message_id
+        )
+        if queued:
+            await db.add_audit(message.from_user.id, "admin_broadcast_queued")
+            await message.answer("اطلاعیه در صف ارسال قرار گرفت و فقط به کاربران دارای رضایت فعال ارسال می‌شود.")
+        else:
+            await message.answer("این پیام قبلاً برای ارسال ثبت شده است.")
 
     @dp.message(Command("addchannel"))
     async def add_channel(message: Message) -> None:
