@@ -4,7 +4,7 @@ import Google from "next-auth/providers/google";
 const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  trustHost: false,
+  trustHost: true,
   secret: process.env.AUTH_SECRET,
   session: { strategy: "jwt", maxAge: 60 * 60 * 4 },
   providers: [Google],
