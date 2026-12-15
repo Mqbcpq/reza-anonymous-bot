@@ -28,6 +28,8 @@ async def run() -> None:
     await db.connect()
     cipher = RouteCipher(settings)
     market = MarketProvider()
+    if settings.bot_token is None:
+        raise RuntimeError("BOT_TOKEN is required to run the Telegram bot")
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
 
