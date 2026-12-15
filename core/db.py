@@ -10,10 +10,7 @@ class Database:
     async def connect(self) -> None:
         self.pool = await asyncpg.create_pool(
             self.settings.database_url.get_secret_value(),
-            min_size=1,
-            max_size=5,
-            command_timeout=15,
-            ssl="require",
+            min_size=1, max_size=5, command_timeout=15, ssl="require",
         )
 
     async def close(self) -> None:
@@ -28,8 +25,7 @@ class Database:
     async def ensure_user(self, user_id: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO app_users(user_id) VALUES($1)
-               ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()""",
-            user_id,
+               ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()""", user_id,
         )
 
     async def consent(self, user_id: int, kind: str) -> bool:
@@ -65,25 +61,52 @@ class Database:
     async def add_message_event(self, sender_id: int, recipient_id: int, route_id: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO message_events(sender_user_id, recipient_user_id, route_message_id)
-               VALUES($1,$2,$3)""",
-            sender_id, recipient_id, route_id,
+               VALUES($1,$2,$3)""", sender_id, recipient_id, route_id,
         )
 
     async def save_route(self, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO reply_routes_v2(message_id, encrypted_sender_id, expires_at)
                VALUES($1,$2,now()+($3 * interval '1 day'))
-               ON CONFLICT(message_id) DO NOTHING""",
+               ON CONFLICT(message_id) DO UPDATE
+               SET encrypted_sender_id=EXCLUDED.encrypted_sender_id, expires_at=EXCLUDED.expires_at""",
             message_id, encrypted_sender, ttl_days,
         )
 
     async def get_route(self, message_id: int) -> str | None:
         row = await self.require_pool().fetchrow(
             """SELECT encrypted_sender_id FROM reply_routes_v2
-               WHERE message_id=$1 AND expires_at > now()""",
-            message_id,
+               WHERE message_id=$1 AND expires_at > now()""", message_id,
         )
         return row["encrypted_sender_id"] if row else None
+
+    async def set_pending_recipient(self, sender_id: int, recipient_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO pending_recipients(sender_user_id, recipient_user_id, expires_at)
+               VALUES($1,$2,now()+interval '10 minutes')
+               ON CONFLICT(sender_user_id) DO UPDATE
+               SET recipient_user_id=EXCLUDED.recipient_user_id, expires_at=EXCLUDED.expires_at""",
+            sender_id, recipient_id,
+        )
+
+    async def get_pending_recipient(self, sender_id: int) -> int | None:
+        row = await self.require_pool().fetchrow(
+            """DELETE FROM pending_recipients
+               WHERE sender_user_id=$1 AND expires_at <= now()
+               RETURNING sender_user_id""", sender_id,
+        )
+        if row:
+            return None
+        row = await self.require_pool().fetchrow(
+            "SELECT recipient_user_id FROM pending_recipients WHERE sender_user_id=$1",
+            sender_id,
+        )
+        return int(row["recipient_user_id"]) if row else None
+
+    async def clear_pending_recipient(self, sender_id: int) -> None:
+        await self.require_pool().execute(
+            "DELETE FROM pending_recipients WHERE sender_user_id=$1", sender_id,
+        )
 
     async def add_audit(self, actor_id: int, event: str) -> None:
         await self.require_pool().execute(
