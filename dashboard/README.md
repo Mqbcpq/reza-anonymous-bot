@@ -31,10 +31,8 @@ npm run dev
 - Rotate OAuth credentials and API tokens if exposed.
 - The UI shows aggregate metrics, user consent flags, channel settings, market quotes, moderation report metadata, and audit events. It supports user blocking/unblocking, channel enable/disable, and report status updates. It never exposes message bodies, captions, media, or encrypted sender IDs.
 
-## Render deployment
+## Hosting status
 
-The repository root `render.yaml` includes a Starter Node web service for this dashboard. Set all six dashboard environment variables in Render after creating the service, and set `DASHBOARD_API_URL` to the API service's HTTPS origin. Set the same `DASHBOARD_API_TOKEN` on the API and dashboard services. Register the Google OAuth callback using the dashboard's final HTTPS hostname.
-
-Do not apply the Blueprint until you have reviewed the cost of all four Starter services. No services are created by committing this file.
+The dashboard is not included in the free bot runtime. The bot's core features run independently through GitHub Actions; the dashboard and API can be deployed later only if a suitable no-cost hosting option is verified.
 
 This dashboard is an initial implementation, not a production security certification.
