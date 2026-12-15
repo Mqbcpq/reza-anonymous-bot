@@ -327,7 +327,6 @@ async def run() -> None:
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
-        await db.clear_pending_recipient(message.from_user.id)
         try:
             copied = await bot.copy_message(
                 chat_id=recipient_id,
@@ -344,6 +343,8 @@ async def run() -> None:
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
             )
+            # Keep the anonymous session active; refresh its 10-minute idle expiry.
+            await db.set_pending_recipient(message.from_user.id, settings.admin_id)
             # Successful anonymous delivery stays silent to avoid extra chat messages.
         except Exception:
             log.warning("anonymous_delivery_failed")
