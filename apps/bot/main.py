@@ -10,6 +10,7 @@ from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
+from core.consent import parse_consent_callback
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -17,8 +18,14 @@ log = logging.getLogger("reza.bot")
 
 def consent_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="فعال‌سازی پیام ناشناس", callback_data="consent:anonymous:on")],
-        [InlineKeyboardButton(text="فعال‌سازی اطلاعیه کانال", callback_data="consent:broadcast:on")],
+        [
+            InlineKeyboardButton(text="فعال‌سازی پیام ناشناس", callback_data="consent:anonymous:on"),
+            InlineKeyboardButton(text="لغو پیام ناشناس", callback_data="consent:anonymous:off"),
+        ],
+        [
+            InlineKeyboardButton(text="فعال‌سازی اطلاعیه‌ها", callback_data="consent:broadcast:on"),
+            InlineKeyboardButton(text="لغو اطلاعیه‌ها", callback_data="consent:broadcast:off"),
+        ],
     ])
 
 
@@ -77,14 +84,11 @@ async def run() -> None:
 
     @dp.callback_query(F.data.startswith("consent:"))
     async def consent_callback(call: CallbackQuery) -> None:
-        parts = (call.data or "").split(":")
-        if len(parts) != 3 or parts[0] != "consent":
+        parsed = parse_consent_callback(call.data)
+        if parsed is None:
             await call.answer("درخواست نامعتبر است.", show_alert=True)
             return
-        _, kind, state = parts
-        if kind not in {"anonymous", "broadcast"} or state not in {"on", "off"}:
-            await call.answer("درخواست نامعتبر است.", show_alert=True)
-            return
+        kind, state = parsed
         await db.ensure_user(call.from_user.id)
         await db.set_consent(call.from_user.id, kind, state == "on")
         await db.add_audit(call.from_user.id, f"consent_{kind}_{state}")
