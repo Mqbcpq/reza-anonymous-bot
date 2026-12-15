@@ -195,6 +195,17 @@ class Database:
         )
         return result.endswith(" 1")
 
+    async def dashboard_channels(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT channel_id, enabled, created_at
+               FROM broadcast_channels ORDER BY created_at DESC LIMIT 100"""
+        )
+        return [
+            {"channel_id": int(r["channel_id"]), "enabled": bool(r["enabled"]),
+             "created_at": r["created_at"].isoformat()}
+            for r in rows
+        ]
+
     async def dashboard_users(self, limit: int = 50) -> list[dict]:
         rows = await self.require_pool().fetch(
             """SELECT u.user_id, u.created_at, u.last_seen_at,
