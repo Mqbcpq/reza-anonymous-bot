@@ -19,11 +19,14 @@ export default async function Home() {
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    [overview, ...[reports, audit]] = await Promise.all([
+    const [overviewData, reportData, auditData] = await Promise.all([
       getAdminData<Overview>("overview"),
-      getAdminData<{ items: Report[] }>("moderation/reports").then(x => x?.items ?? []),
-      getAdminData<{ items: Audit[] }>("audit").then(x => x?.items ?? [])
-    ]) as [Overview | null, Report[], Audit[]];
+      getAdminData<{ items: Report[] }>("moderation/reports"),
+      getAdminData<{ items: Audit[] }>("audit")
+    ]);
+    overview = overviewData;
+    reports = reportData?.items ?? [];
+    audit = auditData?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
