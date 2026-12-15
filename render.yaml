@@ -15,8 +15,6 @@ services:
         sync: false
       - key: ADMIN_ID
         sync: false
-      - key: DASHBOARD_API_TOKEN
-        sync: false
 
   - type: worker
     name: reza-broadcast-worker
@@ -49,4 +47,6 @@ services:
       - key: ENCRYPTION_KEY
         sync: false
       - key: ADMIN_ID
+        sync: false
+      - key: DASHBOARD_API_TOKEN
         sync: false
