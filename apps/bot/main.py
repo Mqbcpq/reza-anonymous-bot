@@ -44,57 +44,36 @@ async def run() -> None:
     @dp.message(CommandStart())
     async def start(message: Message) -> None:
         await db.ensure_user(message.from_user.id)
-        payload = (message.text or "").partition(" ")[2].strip()
-        if payload.startswith("to_"):
-            try:
-                recipient_id = int(payload[3:])
-            except ValueError:
-                await message.answer("لینک پیام معتبر نیست.")
-                return
-            if recipient_id == message.from_user.id:
-                await message.answer("نمی‌توانی برای خودت پیام بفرستی.")
-                return
-            await db.ensure_user(message.from_user.id)
-            if await db.is_blocked(message.from_user.id):
-                await message.answer("دسترسی ارسال برای این حساب مسدود است.")
-                return
-            if not await db.consent(message.from_user.id, "anonymous"):
-                await message.answer(
-                    "برای ارسال پیام ناشناس، ابتدا /consent را بزن و دریافت/ارسال پیام ناشناس را فعال کن؛ "
-                    "سپس دوباره لینک را باز کن.",
-                    reply_markup=consent_keyboard(),
-                )
-                return
-            if await db.is_blocked(recipient_id):
-                await message.answer("ارسال به این گیرنده در دسترس نیست.")
-                return
-            if not await db.consent(recipient_id, "anonymous"):
-                await message.answer("این کاربر هنوز دریافت پیام ناشناس را فعال نکرده است.")
-                return
-            if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
-                await message.answer("محدودیت ارسال ساعتی پر شده است.")
-                return
-            await db.set_pending_recipient(message.from_user.id, recipient_id)
+        # This bot accepts anonymous messages for the configured owner only.
+        if message.from_user.id == settings.admin_id:
             await message.answer(
-                "حالا پیام یا رسانه‌ات را بفرست؛ آن را به‌صورت ناشناس برای صاحب این لینک ارسال می‌کنم. "
-                "برای لغو، /stop را بفرست."
+                "پنل صاحب ربات فعال است. لینک عمومی ربات را برای دریافت پیام ناشناس به اشتراک بگذار."
             )
             return
+        if await db.is_blocked(message.from_user.id):
+            await message.answer("دسترسی ارسال برای این حساب مسدود است.")
+            return
+        if not await db.consent(message.from_user.id, "anonymous"):
+            await message.answer(
+                "برای ارسال پیام ناشناس به صاحب ربات، ابتدا رضایت پیام ناشناس را فعال کن.",
+                reply_markup=consent_keyboard(),
+            )
+            return
+        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
+            await message.answer("محدودیت ارسال ساعتی پر شده است.")
+            return
+        await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer(
-            "سلام! به ربات پیام ناشناس خوش آمدی.\n"
-            "/consent — مدیریت رضایت‌ها\n"
-            "/privacy — حریم خصوصی\n"
-            "/myid — لینک اختصاصی دریافت پیام\n"
-            "/help — راهنمای کامل",
-            reply_markup=consent_keyboard(),
+            "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
+            "برای لغو، /stop را بفرست."
         )
 
     @dp.message(Command("help"))
     async def help_command(message: Message) -> None:
         await message.answer(
             "راهنمای ربات\n"
-            "/myid — دریافت لینک اختصاصی\n"
-            "/send شناسه — انتخاب گیرنده و ارسال پیام ناشناس\n"
+            "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
+            "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
             "/consent — تنظیم رضایت پیام ناشناس و اطلاعیه‌ها\n"
             "/stop — توقف دریافت پیام ناشناس\n"
             "/unsubscribe — لغو اطلاعیه‌ها\n"
@@ -102,14 +81,14 @@ async def run() -> None:
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/price — مشاهده نرخ‌های بازار\n"
-            "برای دریافت پیام، لینک /myid را با دیگران به اشتراک بگذار."
+            "همه پیام‌ها فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
 
     @dp.message(Command("myid"))
     async def myid(message: Message) -> None:
         me = await bot.get_me()
         await message.answer(
-            f"لینک اختصاصی تو:\nhttps://t.me/{me.username}?start=to_{message.from_user.id}"
+            f"لینک عمومی دریافت پیام برای صاحب ربات:\nhttps://t.me/{me.username}"
         )
 
     @dp.message(Command("consent"))
@@ -188,22 +167,11 @@ async def run() -> None:
         if not await db.consent(message.from_user.id, "anonymous"):
             await message.answer("ابتدا /consent را بزن و رضایت پیام ناشناس را فعال کن.")
             return
-        try:
-            recipient_id = int((message.text or "").split(maxsplit=1)[1])
-        except (ValueError, IndexError):
-            await message.answer("فرمت درست: /send شناسه_گیرنده")
-            return
-        if recipient_id == message.from_user.id or await db.is_blocked(recipient_id):
-            await message.answer("ارسال به این گیرنده ممکن نیست.")
-            return
-        if not await db.consent(recipient_id, "anonymous"):
-            await message.answer("گیرنده هنوز دریافت پیام ناشناس را فعال نکرده است.")
-            return
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
-        await db.set_pending_recipient(message.from_user.id, recipient_id)
-        await message.answer("حالا پیام یا رسانه‌ات را در پیام بعدی بفرست. این انتخاب ۱۰ دقیقه اعتبار دارد.")
+        await db.set_pending_recipient(message.from_user.id, settings.admin_id)
+        await message.answer("حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند.")
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
@@ -329,6 +297,10 @@ async def run() -> None:
         recipient_id = await db.get_pending_recipient(message.from_user.id)
         if recipient_id is None:
             return
+        # Enforce owner-only delivery even for stale pending sessions created by older versions.
+        if recipient_id != settings.admin_id:
+            recipient_id = settings.admin_id
+            await db.set_pending_recipient(message.from_user.id, recipient_id)
         if not await db.consent(message.from_user.id, "anonymous"):
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("رضایت پیام ناشناس فعال نیست.")
