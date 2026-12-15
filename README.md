@@ -29,7 +29,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
-- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`; only users with active announcement consent are recipients.
+- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; only users with active announcement consent are recipients.
 - `/help` command with the user-facing command guide.
 - Queue-based channel post fan-out to users who explicitly opted into announcements.
 - Broadcast retry tracking, consent re-check before delivery, and automatic expiry cleanup.
