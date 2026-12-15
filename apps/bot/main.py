@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
+from core.market import MarketProvider
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -26,6 +27,7 @@ async def run() -> None:
     db = Database(settings)
     await db.connect()
     cipher = RouteCipher(settings)
+    market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
 
@@ -83,6 +85,7 @@ async def run() -> None:
 
     @dp.message(Command("stop"))
     async def stop(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
         await db.set_consent(message.from_user.id, "anonymous", False)
         await db.clear_pending_recipient(message.from_user.id)
         await db.add_audit(message.from_user.id, "consent_anonymous_off")
@@ -90,9 +93,31 @@ async def run() -> None:
 
     @dp.message(Command("unsubscribe"))
     async def unsubscribe(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
         await db.set_consent(message.from_user.id, "broadcast", False)
         await db.add_audit(message.from_user.id, "consent_broadcast_off")
         await message.answer("دریافت اطلاعیه‌ها لغو شد.")
+
+    @dp.message(Command("price"))
+    async def price(message: Message) -> None:
+        try:
+            data = await market.summary()
+            lines = [
+                f"دلار آزاد: {data['usd_toman']:,.0f} تومان",
+                f"منبع دلار: {data['usd_source']}",
+                f"آخرین به‌روزرسانی: {data['usd_observed_at']}",
+                "",
+            ]
+            for item in data["assets"]:
+                change = item["change_24h_pct"]
+                change_text = f"{float(change):+.2f}%" if change is not None else "ناموجود"
+                lines.append(
+                    f"{item['symbol']}: ${item['price_usd']:,.4f} | "
+                    f"{item['price_toman']:,.0f} تومان | تغییر ۲۴ساعته: {change_text}"
+                )
+            await message.answer("\n".join(lines))
+        except Exception:
+            await message.answer("داده بازار فعلاً در دسترس نیست یا زمان آن معتبر نیست.")
 
     @dp.message(Command("privacy"))
     async def privacy(message: Message) -> None:
@@ -268,6 +293,7 @@ async def run() -> None:
             close_bot_session=True,
         )
     finally:
+        await market.close()
         await db.close()
 
 
