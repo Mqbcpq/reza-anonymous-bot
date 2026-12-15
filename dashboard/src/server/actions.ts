@@ -54,3 +54,31 @@ export async function setUserBlocked(formData: FormData): Promise<void> {
   if (!response.ok) throw new Error(`User moderation failed: ${response.status}`);
   revalidatePath("/");
 }
+
+export async function setChannelEnabled(formData: FormData): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.email) throw new Error("Unauthorized");
+
+  const rawId = formData.get("channelId");
+  const rawEnabled = formData.get("enabled");
+  if (typeof rawId !== "string" || !/^-?\d{1,19}$/.test(rawId) || rawId === "0") throw new Error("Invalid channel id");
+  if (rawEnabled !== "true" && rawEnabled !== "false") throw new Error("Invalid channel state");
+
+  const base = process.env.DASHBOARD_API_URL;
+  const token = process.env.DASHBOARD_API_TOKEN;
+  if (!base || !token) throw new Error("Dashboard API configuration is missing");
+
+  const response = await fetch(new URL(`/admin/channels/${rawId}/status`, base), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify({ enabled: rawEnabled === "true" }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error(`Channel settings update failed: ${response.status}`);
+  revalidatePath("/");
+}
