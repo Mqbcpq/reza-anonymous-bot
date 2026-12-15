@@ -50,18 +50,18 @@ class Database:
         )
         return row is not None
 
-    async def check_rate(self, user_id: int, limit: int) -> bool:
+    async def check_rate(self, sender_fingerprint: str, limit: int) -> bool:
         row = await self.require_pool().fetchrow(
             """SELECT count(*) AS n FROM message_events
-               WHERE sender_user_id=$1 AND created_at > now() - interval '1 hour'""",
-            user_id,
+               WHERE sender_fingerprint=$1 AND created_at > now() - interval '1 hour'""",
+            sender_fingerprint,
         )
         return int(row["n"]) < limit
 
-    async def add_message_event(self, sender_id: int, recipient_id: int, route_id: int) -> None:
+    async def add_message_event(self, sender_fingerprint: str, recipient_fingerprint: str, route_id: int) -> None:
         await self.require_pool().execute(
-            """INSERT INTO message_events(sender_user_id, recipient_user_id, route_message_id)
-               VALUES($1,$2,$3)""", sender_id, recipient_id, route_id,
+            """INSERT INTO message_events(sender_fingerprint, recipient_fingerprint, route_message_id)
+               VALUES($1,$2,$3)""", sender_fingerprint, recipient_fingerprint, route_id,
         )
 
     async def save_route(self, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
@@ -90,13 +90,10 @@ class Database:
         )
 
     async def get_pending_recipient(self, sender_id: int) -> int | None:
-        row = await self.require_pool().fetchrow(
-            """DELETE FROM pending_recipients
-               WHERE sender_user_id=$1 AND expires_at <= now()
-               RETURNING sender_user_id""", sender_id,
+        await self.require_pool().execute(
+            "DELETE FROM pending_recipients WHERE sender_user_id=$1 AND expires_at <= now()",
+            sender_id,
         )
-        if row:
-            return None
         row = await self.require_pool().fetchrow(
             "SELECT recipient_user_id FROM pending_recipients WHERE sender_user_id=$1",
             sender_id,
