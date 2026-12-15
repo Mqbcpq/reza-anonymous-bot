@@ -66,11 +66,11 @@ class Database:
 
     async def save_route(self, chat_id: int, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
         await self.require_pool().execute(
-            """INSERT INTO reply_routes_v2(message_id, encrypted_sender_id, expires_at)
-               VALUES($1,$2,now()+($3 * interval '1 day'))
-               ON CONFLICT(message_id) DO UPDATE
+            """INSERT INTO reply_routes_v3(chat_id, message_id, encrypted_sender_id, expires_at)
+               VALUES($1,$2,$3,now()+($4 * interval '1 day'))
+               ON CONFLICT(chat_id, message_id) DO UPDATE
                SET encrypted_sender_id=EXCLUDED.encrypted_sender_id, expires_at=EXCLUDED.expires_at""",
-            message_id, encrypted_sender, ttl_days,
+            chat_id, message_id, encrypted_sender, ttl_days,
         )
 
     async def get_route(self, chat_id: int, message_id: int) -> str | None:
