@@ -13,26 +13,29 @@ log = logging.getLogger("reza.broadcast")
 
 async def claim_one(pool: asyncpg.Pool):
     async with pool.acquire() as conn:
-      async with conn.transaction():
-        job = await conn.fetchrow(
-            """SELECT id, channel_id, source_message_id
-               FROM broadcast_jobs WHERE status='queued'
-               ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1"""
-        )
-        if not job:
-            return None
-        await conn.execute(
-            "UPDATE broadcast_jobs SET status='processing' WHERE id=$1", job["id"]
-        )
-        await conn.execute(
-            """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
-               SELECT $1, c.user_id
-               FROM consent_records c
-               WHERE c.consent_type='broadcast' AND c.enabled=TRUE
-               ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
-            job["id"],
-        )
-        return dict(job)
+        async with conn.transaction():
+            job = await conn.fetchrow(
+                """SELECT id, channel_id, source_message_id
+                   FROM broadcast_jobs
+                   WHERE status='queued'
+                      OR (status='processing' AND updated_at < now() - interval '5 minutes')
+                   ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1"""
+            )
+            if not job:
+                return None
+            await conn.execute(
+                "UPDATE broadcast_jobs SET status='processing', updated_at=now() WHERE id=$1",
+                job["id"],
+            )
+            await conn.execute(
+                """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
+                   SELECT $1, c.user_id
+                   FROM consent_records c
+                   WHERE c.consent_type='broadcast' AND c.enabled=TRUE
+                   ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
+                job["id"],
+            )
+            return dict(job)
 
 
 async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> bool:
