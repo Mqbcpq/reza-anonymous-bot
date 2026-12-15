@@ -297,7 +297,6 @@ async def run() -> None:
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
-            await message.reply("پاسخ ناشناس ارسال شد.")
         except Exception:
             log.warning("anonymous_reply_failed")
             await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
