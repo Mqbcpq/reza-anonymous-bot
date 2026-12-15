@@ -129,6 +129,26 @@ class Database:
         )
         return row is not None
 
+    async def enqueue_admin_broadcast(self, source_chat_id: int, message_id: int) -> bool:
+        # broadcast_jobs.channel_id doubles as the Telegram source chat id for
+        # admin-created jobs; channel posts use their channel id in the same field.
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO broadcast_jobs(channel_id, source_message_id)
+               VALUES($1,$2)
+               ON CONFLICT(channel_id, source_message_id) DO NOTHING
+               RETURNING id""",
+            source_chat_id, message_id,
+        )
+        return row is not None
+
+    async def report_encrypted_sender(self, report_id: int) -> str | None:
+        row = await self.require_pool().fetchrow(
+            """SELECT encrypted_reported_user_id FROM moderation_reports
+               WHERE id=$1 AND status='open'""",
+            report_id,
+        )
+        return row["encrypted_reported_user_id"] if row else None
+
     async def block_user(self, user_id: int, reason: str = "recipient_block") -> None:
         await self.require_pool().execute(
             """INSERT INTO user_blocks(user_id, reason_code) VALUES($1,$2)
