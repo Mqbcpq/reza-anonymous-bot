@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
-import { setUserBlocked, updateReportStatus } from "../server/actions";
+import { setChannelEnabled, setUserBlocked, updateReportStatus } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
 type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
-type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
+type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };\ntype Channel = { channel_id: number; enabled: boolean; created_at: string };\ntype MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
   return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
@@ -18,20 +18,20 @@ export default async function Home() {
 
   let overview: Overview | null = null;
   let reports: Report[] = [];
-  let users: AdminUser[] = [];
+  let users: AdminUser[] = [];\n  let channels: Channel[] = [];\n  let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    const [overviewData, reportData, auditData, userData] = await Promise.all([
+    const [overviewData, reportData, auditData, userData, channelData, marketData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit"),
-      getAdminData<{ items: AdminUser[] }>("users")
+      getAdminData<{ items: AdminUser[] }>("users"),\n      getAdminData<{ items: Channel[] }>("channels"),\n      getAdminData<MarketSummary>("market/summary")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
     audit = auditData?.items ?? [];
-    users = userData?.items ?? [];
+    users = userData?.items ?? [];\n    channels = channelData?.items ?? [];\n    market = marketData;
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
@@ -55,6 +55,13 @@ export default async function Home() {
         <Metric label="ارسال‌های در حال پردازش" value={overview?.processing_broadcasts}/>
         <Metric label="ارسال‌های ناموفق" value={overview?.failed_broadcasts}/>
       </div></section>
+      <section className="panel"><h2>بازار ارز و رمزارز</h2>
+        {market ? <><p>دلار آزاد: {market.usd_toman.toLocaleString("fa-IR")} تومان · تتر: {market.usdt_toman.toLocaleString("fa-IR")} تومان</p><p className="muted">زمان نرخ دلار: {new Date(market.usd_observed_at).toLocaleString("fa-IR")}</p>
+          <div className="table-wrap"><table><thead><tr><th>دارایی</th><th>قیمت دلاری</th><th>قیمت تومانی</th><th>زمان داده</th></tr></thead><tbody>{market.assets.map(a => <tr key={a.symbol}><td>{a.symbol}</td><td>{a.price_usd.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{a.price_toman.toLocaleString("fa-IR", { maximumFractionDigits: 0 })}</td><td>{new Date(a.observed_at).toLocaleString("fa-IR")}</td></tr>)}</tbody></table></div></> : <p className="muted">داده بازار در دسترس نیست یا قدیمی است.</p>}
+      </section>
+      <section className="panel"><h2>کانال‌های اطلاع‌رسانی</h2>
+        <div className="table-wrap"><table><thead><tr><th>شناسه کانال</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>{channels.map(c => <tr key={c.channel_id}><td>{c.channel_id}</td><td>{c.enabled ? "فعال" : "غیرفعال"}</td><td><form action={setChannelEnabled}><input type="hidden" name="channelId" value={c.channel_id}/><input type="hidden" name="enabled" value={c.enabled ? "false" : "true"}/><button className={c.enabled ? "small danger" : "small secondary"} type="submit">{c.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></form></td></tr>)}{!channels.length && <tr><td colSpan={3}>کانالی ثبت نشده است؛ مدیر می‌تواند از دستور /addchannel استفاده کند.</td></tr>}</tbody></table></div>
+      </section>
       <section className="panel"><h2>مدیریت کاربران</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه کاربر</th><th>رضایت ناشناس</th><th>رضایت اطلاعیه</th><th>آخرین فعالیت</th><th>وضعیت</th><th>اقدام</th></tr></thead>
           <tbody>{users.map(u => <tr key={u.user_id}><td>{u.user_id}</td><td>{u.anonymous_enabled ? "فعال" : "غیرفعال"}</td><td>{u.broadcast_enabled ? "فعال" : "غیرفعال"}</td><td>{new Date(u.last_seen_at).toLocaleString("fa-IR")}</td><td>{u.blocked ? "مسدود" : "فعال"}</td><td><form action={setUserBlocked}><input type="hidden" name="userId" value={u.user_id}/><input type="hidden" name="blocked" value={u.blocked ? "false" : "true"}/><button className={u.blocked ? "small secondary" : "small danger"} type="submit">{u.blocked ? "رفع مسدودی" : "مسدودسازی"}</button></form></td></tr>)}
