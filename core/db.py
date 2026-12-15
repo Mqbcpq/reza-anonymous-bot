@@ -189,6 +189,33 @@ class Database:
             for r in rows
         ]
 
+    async def unblock_user(self, user_id: int) -> bool:
+        result = await self.require_pool().execute(
+            "DELETE FROM user_blocks WHERE user_id=$1", user_id,
+        )
+        return result.endswith(" 1")
+
+    async def dashboard_users(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT u.user_id, u.created_at, u.last_seen_at,
+                      (b.user_id IS NOT NULL) AS blocked,
+                      COALESCE(bool_or(c.consent_type='anonymous' AND c.enabled), FALSE) AS anonymous_enabled,
+                      COALESCE(bool_or(c.consent_type='broadcast' AND c.enabled), FALSE) AS broadcast_enabled
+               FROM app_users u
+               LEFT JOIN user_blocks b ON b.user_id=u.user_id
+               LEFT JOIN consent_records c ON c.user_id=u.user_id
+               GROUP BY u.user_id, u.created_at, u.last_seen_at, b.user_id
+               ORDER BY u.last_seen_at DESC LIMIT $1""",
+            limit,
+        )
+        return [
+            {"user_id": int(r["user_id"]), "created_at": r["created_at"].isoformat(),
+             "last_seen_at": r["last_seen_at"].isoformat(), "blocked": bool(r["blocked"]),
+             "anonymous_enabled": bool(r["anonymous_enabled"]),
+             "broadcast_enabled": bool(r["broadcast_enabled"])}
+            for r in rows
+        ]
+
     async def update_report_status(self, report_id: int, status: str) -> bool:
         result = await self.require_pool().execute(
             "UPDATE moderation_reports SET status=$2 WHERE id=$1 AND status='open'",
