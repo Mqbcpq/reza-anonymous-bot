@@ -149,3 +149,42 @@ class Database:
             "INSERT INTO audit_events(actor_user_id, event_type) VALUES($1,$2)",
             actor_id, event[:80],
         )
+
+
+    async def dashboard_overview(self) -> dict:
+        pool = self.require_pool()
+        row = await pool.fetchrow(
+            """SELECT
+                (SELECT count(*) FROM app_users) AS users_total,
+                (SELECT count(*) FROM consent_records WHERE consent_type='anonymous' AND enabled=TRUE) AS anonymous_opt_in,
+                (SELECT count(*) FROM consent_records WHERE consent_type='broadcast' AND enabled=TRUE) AS broadcast_opt_in,
+                (SELECT count(*) FROM user_blocks) AS blocked_users,
+                (SELECT count(*) FROM moderation_reports WHERE status='open') AS open_reports,
+                (SELECT count(*) FROM broadcast_jobs WHERE status='queued') AS queued_broadcasts,
+                (SELECT count(*) FROM broadcast_jobs WHERE status='processing') AS processing_broadcasts,
+                (SELECT count(*) FROM broadcast_jobs WHERE status='failed') AS failed_broadcasts"""
+        )
+        return {key: int(row[key]) for key in row.keys()}
+
+    async def dashboard_reports(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id, reporter_user_id, route_message_id, status, created_at
+               FROM moderation_reports ORDER BY created_at DESC LIMIT $1""", limit
+        )
+        return [
+            {"id": int(r["id"]), "reporter_user_id": int(r["reporter_user_id"]),
+             "route_message_id": int(r["route_message_id"]), "status": r["status"],
+             "created_at": r["created_at"].isoformat()}
+            for r in rows
+        ]
+
+    async def dashboard_audit(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id, actor_user_id, event_type, created_at
+               FROM audit_events ORDER BY created_at DESC LIMIT $1""", limit
+        )
+        return [
+            {"id": int(r["id"]), "actor_user_id": int(r["actor_user_id"]) if r["actor_user_id"] is not None else None,
+             "event_type": r["event_type"], "created_at": r["created_at"].isoformat()}
+            for r in rows
+        ]
