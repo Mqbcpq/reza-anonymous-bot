@@ -24,7 +24,7 @@ async def main() -> None:
         done, _ = await asyncio.wait(
             tasks,
             timeout=5 * 60 * 60 + 50 * 60,
-            return_when=asyncio.FIRST_EXCEPTION,
+            return_when=asyncio.FIRST_COMPLETED,
         )
         for task in done:
             task.result()
