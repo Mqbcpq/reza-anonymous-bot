@@ -112,7 +112,8 @@ async def run() -> None:
                 change = item["change_24h_pct"]
                 change_text = f"{float(change):+.2f}%" if change is not None else "ناموجود"
                 lines.append(
-                    f"{item['symbol']}: ${item['price_usd']:,.4f} | "
+                    f"{item['symbol']}: حدود ${item['price_usd']:,.4f} | "
+                    f"{item['price_usdt']:,.4f} USDT | "
                     f"{item['price_toman']:,.0f} تومان | تغییر ۲۴ساعته: {change_text}"
                 )
             await message.answer("\n".join(lines))
