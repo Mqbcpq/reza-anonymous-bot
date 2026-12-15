@@ -29,7 +29,7 @@ npm run dev
 - Keep the API token only in the dashboard server environment and the API server environment.
 - Restrict the API origin to the dashboard where possible; do not expose the dashboard publicly until identity-provider MFA enforcement and production review are complete.
 - Rotate OAuth credentials and API tokens if exposed.
-- The UI shows aggregate metrics, user consent flags, channel settings, market quotes, moderation report metadata, and audit events. It supports user blocking/unblocking, channel enable/disable, and report status updates. It never exposes message bodies, captions, media, or encrypted sender IDs.
+- The UI shows aggregate metrics, user consent flags, channel settings, market quotes, moderation report metadata, and audit events. It supports user blocking/unblocking, channel enable/disable, report status updates, and blocking the sender associated with an open report. The sender ID is decrypted only inside the API and is never returned to the dashboard. It never exposes message bodies, captions, media, or encrypted sender IDs.
 
 ## Hosting status
 

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
-import { setChannelEnabled, setUserBlocked, updateReportStatus } from "../server/actions";
+import { blockReportedSender, setChannelEnabled, setUserBlocked, updateReportStatus } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
@@ -80,7 +80,7 @@ export default async function Home() {
       </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th><th>اقدام</th></tr></thead>
-          <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td><td>{r.status === "open" ? <div className="actions"><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="reviewed"/><button className="small secondary" type="submit">بررسی شد</button></form><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="dismissed"/><button className="small danger" type="submit">رد گزارش</button></form></div> : "—"}</td></tr>)}
+          <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td><td>{r.status === "open" ? <div className="actions"><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="reviewed"/><button className="small secondary" type="submit">بررسی شد</button></form><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="dismissed"/><button className="small danger" type="submit">رد گزارش</button></form><form action={blockReportedSender}><input type="hidden" name="reportId" value={r.id}/><button className="small danger" type="submit">مسدودسازی فرستنده</button></form></div> : "—"}</td></tr>)}
           {!reports.length && <tr><td colSpan={6}>گزارشی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
       <section className="panel"><h2>رویدادهای مدیریتی</h2>
