@@ -5,7 +5,7 @@ Privacy-first Telegram anonymous messaging, optional channel announcements, and 
 ## Stack
 - Python 3.12, aiogram 3, FastAPI
 - Neon PostgreSQL
-- One Render Free web service running the bot and broadcast worker together
+- GitHub Actions scheduled runner for the bot and broadcast worker
 
 ## Local setup
 1. Create a Python 3.12 virtual environment.
@@ -52,8 +52,6 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
 
 Never commit secrets or send them in chat.
-
-## Free hosting layout
 
 ## Free hosting layout
 
