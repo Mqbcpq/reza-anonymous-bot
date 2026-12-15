@@ -186,7 +186,7 @@ async def run() -> None:
         if not message.reply_to_message:
             await message.answer("برای مسدودسازی، روی پیام ناشناس موردنظر Reply کن و /block را بفرست.")
             return
-        route = await db.get_route(message.reply_to_message.message_id)
+        route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
             await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
             return
@@ -230,7 +230,7 @@ async def run() -> None:
                 message_id=message.message_id,
             )
             await db.save_route(
-                copied.message_id,
+                other_user_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
@@ -269,7 +269,7 @@ async def run() -> None:
                 message_id=message.message_id,
             )
             await db.save_route(
-                copied.message_id,
+                recipient_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
