@@ -1,0 +1,63 @@
+import { redirect } from "next/navigation";
+import { auth, signOut } from "../../auth";
+import { getAdminData } from "../server/admin-api";
+
+type Overview = Record<string, number>;
+type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
+type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
+
+function Metric({ label, value }: { label: string; value?: number }) {
+  return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
+}
+
+export default async function Home() {
+  const session = await auth();
+  if (!session?.user?.email) redirect("/login");
+
+  let overview: Overview | null = null;
+  let reports: Report[] = [];
+  let audit: Audit[] = [];
+  let apiError = "";
+  try {
+    [overview, ...[reports, audit]] = await Promise.all([
+      getAdminData<Overview>("overview"),
+      getAdminData<{ items: Report[] }>("moderation/reports").then(x => x?.items ?? []),
+      getAdminData<{ items: Audit[] }>("audit").then(x => x?.items ?? [])
+    ]) as [Overview | null, Report[], Audit[]];
+  } catch {
+    apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div><p className="eyebrow">REZA / CONTROL ROOM</p><h1>داشبورد مدیریت</h1><p className="muted">{session.user.email}</p></div>
+        <form action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
+          <button className="secondary" type="submit">خروج</button>
+        </form>
+      </header>
+      {apiError && <p className="notice">{apiError}</p>}
+      <section><h2>نمای کلی</h2><div className="metrics">
+        <Metric label="کل کاربران" value={overview?.users_total}/>
+        <Metric label="رضایت پیام ناشناس" value={overview?.anonymous_opt_in}/>
+        <Metric label="رضایت اطلاعیه‌ها" value={overview?.broadcast_opt_in}/>
+        <Metric label="مسدودشده‌ها" value={overview?.blocked_users}/>
+        <Metric label="گزارش‌های باز" value={overview?.open_reports}/>
+        <Metric label="ارسال‌های در صف" value={overview?.queued_broadcasts}/>
+        <Metric label="ارسال‌های در حال پردازش" value={overview?.processing_broadcasts}/>
+        <Metric label="ارسال‌های ناموفق" value={overview?.failed_broadcasts}/>
+      </div></section>
+      <section className="panel"><h2>گزارش‌های اخیر</h2>
+        <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th></tr></thead>
+          <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td></tr>)}
+          {!reports.length && <tr><td colSpan={5}>گزارشی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
+      </section>
+      <section className="panel"><h2>رویدادهای مدیریتی</h2>
+        <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>مدیر</th><th>رویداد</th><th>زمان</th></tr></thead>
+          <tbody>{audit.map(a => <tr key={a.id}><td>{a.id}</td><td>{a.actor_user_id ?? "سیستم"}</td><td>{a.event_type}</td><td>{new Date(a.created_at).toLocaleString("fa-IR")}</td></tr>)}
+          {!audit.length && <tr><td colSpan={4}>رویدادی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
+      </section>
+      <footer>نسخهٔ اولیهٔ فقط‌خواندنی؛ محتوای پیام‌ها در داشبورد نمایش یا ذخیره نمی‌شود.</footer>
+    </main>
+  );
+}
