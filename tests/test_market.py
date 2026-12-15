@@ -1,6 +1,6 @@
 import pytest
 
-from core.market import convert_usdt_quote
+from core.market import _timestamp, convert_usdt_quote
 
 
 def test_usdt_quote_conversion_uses_independent_local_rates():
@@ -29,3 +29,16 @@ def test_market_conversion_rejects_non_positive_values(price_usdt, usdt_toman, u
 def test_market_conversion_rejects_non_finite_values(price_usdt, usdt_toman, usd_toman):
     with pytest.raises(ValueError):
         convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
+
+from datetime import timezone
+
+
+def test_source_timestamp_normalizes_naive_utc():
+    value = _timestamp({"updated_utc": "2026-12-15T12:00:00"})
+    assert value.tzinfo == timezone.utc
+    assert value.isoformat() == "2026-12-15T12:00:00+00:00"
+
+
+def test_source_timestamp_requires_value():
+    with pytest.raises(ValueError):
+        _timestamp({})
