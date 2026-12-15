@@ -61,7 +61,7 @@ export default async function Home() {
           <tbody>{audit.map(a => <tr key={a.id}><td>{a.id}</td><td>{a.actor_user_id ?? "سیستم"}</td><td>{a.event_type}</td><td>{new Date(a.created_at).toLocaleString("fa-IR")}</td></tr>)}
           {!audit.length && <tr><td colSpan={4}>رویدادی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
-      <footer>نسخهٔ اولیهٔ فقط‌خواندنی؛ محتوای پیام‌ها در داشبورد نمایش یا ذخیره نمی‌شود.</footer>
+      <footer>نسخهٔ اولیهٔ مدیریت؛ فقط وضعیت گزارش‌ها قابل تغییر است و محتوای پیام‌ها نمایش یا ذخیره نمی‌شود.</footer>
     </main>
   );
 }
