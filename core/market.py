@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 BASE_URL = "https://nerkhara.com/api/v1"
-ASSETS = {"BTC": "btc", "ETH": "eth", "USDT": "usdt", "SOL": "sol"}
+ASSETS = {"BTC": "btc", "ETH": "eth", "SOL": "sol"}
 
 
 def _unwrap(payload: dict[str, Any]) -> dict[str, Any]:
@@ -28,6 +28,14 @@ def _timestamp(item: dict[str, Any]) -> datetime:
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def convert_usdt_quote(price_usdt: float, usdt_toman: float, usd_toman: float) -> tuple[float, float]:
+    if price_usdt <= 0 or usdt_toman <= 0 or usd_toman <= 0:
+        raise ValueError("Market prices must be positive")
+    # NerkhAra publishes crypto in USDT, not USD. Use the independently
+    # observed USDT/IRT and USD/IRT quotes for the conversion.
+    return price_usdt * usdt_toman, price_usdt * usdt_toman / usd_toman
 
 
 class MarketProvider:
@@ -59,42 +67,51 @@ class MarketProvider:
         return item
 
     async def summary(self) -> dict[str, Any]:
-        usd_item = await self._fetch("usd")
-        usd_price = float(usd_item["price"])
-        if str(usd_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or usd_price <= 0:
+        usd_item, usdt_item = await asyncio.gather(self._fetch("usd"), self._fetch("usdt"))
+        usd_toman = float(usd_item["price"])
+        usdt_toman = float(usdt_item["price"])
+        if str(usd_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or usd_toman <= 0:
             raise ValueError("USD source did not return a positive toman quote")
+        if str(usdt_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or usdt_toman <= 0:
+            raise ValueError("USDT source did not return a positive toman quote")
 
-        assets: list[dict[str, Any]] = []
+        assets: list[dict[str, Any]] = [{
+            "symbol": "USDT",
+            "price_usdt": 1.0,
+            "price_usd": usdt_toman / usd_toman,
+            "price_toman": usdt_toman,
+            "change_24h_pct": usdt_item.get("change_pct"),
+            "low_24h_usd": None,
+            "high_24h_usd": None,
+            "source": "NerkhAra",
+            "observed_at": usdt_item["_observed_at"],
+        }]
+
         for symbol, asset_id in ASSETS.items():
             item = await self._fetch(asset_id)
-            unit = str(item.get("unit", "")).upper()
-            if symbol == "USDT" and unit in {"IRT", "TOMAN"}:
-                toman = float(item["price"])
-                usd_value = toman / usd_price
-                low_usd = high_usd = None
-            else:
-                if unit != "USD":
-                    raise ValueError(f"{symbol} provider quote is not in USD")
-                usd_value = float(item["price"])
-                if usd_value <= 0:
-                    raise ValueError(f"{symbol} provider returned a non-positive price")
-                toman = usd_value * usd_price
-                low_usd = item.get("low_24h")
-                high_usd = item.get("high_24h")
+            if str(item.get("unit", "")).upper() != "USDT":
+                raise ValueError(f"{symbol} provider quote is not in USDT")
+            price_usdt = float(item["price"])
+            price_toman, price_usd = convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
+            low = float(item["low_24h"]) if item.get("low_24h") is not None else None
+            high = float(item["high_24h"]) if item.get("high_24h") is not None else None
             assets.append({
                 "symbol": symbol,
-                "price_usd": usd_value,
-                "price_toman": toman,
+                "price_usdt": price_usdt,
+                "price_usd": price_usd,
+                "price_toman": price_toman,
                 "change_24h_pct": item.get("change_pct"),
-                "low_24h_usd": low_usd,
-                "high_24h_usd": high_usd,
+                "low_24h_usd": (low * usdt_toman / usd_toman) if low is not None else None,
+                "high_24h_usd": (high * usdt_toman / usd_toman) if high is not None else None,
                 "source": "NerkhAra",
                 "observed_at": item["_observed_at"],
             })
         return {
-            "usd_toman": usd_price,
+            "usd_toman": usd_toman,
+            "usdt_toman": usdt_toman,
             "usd_source": "NerkhAra Tehran free market",
             "usd_observed_at": usd_item["_observed_at"],
+            "usdt_observed_at": usdt_item["_observed_at"],
             "assets": assets,
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
