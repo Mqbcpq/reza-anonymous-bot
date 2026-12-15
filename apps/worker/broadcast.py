@@ -11,8 +11,9 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message
 log = logging.getLogger("reza.broadcast")
 
 
-async def claim_one(conn: asyncpg.Connection):
-    async with conn.transaction():
+async def claim_one(pool: asyncpg.Pool):
+    async with pool.acquire() as conn:
+      async with conn.transaction():
         job = await conn.fetchrow(
             """SELECT id, channel_id, source_message_id
                FROM broadcast_jobs WHERE status='queued'
