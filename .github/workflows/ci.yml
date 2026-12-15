@@ -16,4 +16,4 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m compileall -q apps core tests
-      - run: pytest -q
+      - run: PYTHONPATH=. pytest -q
