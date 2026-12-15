@@ -29,6 +29,6 @@ npm run dev
 - Keep the API token only in the dashboard server environment and the API server environment.
 - Restrict the API origin to the dashboard where possible; do not expose the dashboard publicly until identity-provider MFA enforcement and production review are complete.
 - Rotate OAuth credentials and API tokens if exposed.
-- The current UI is read-only. It does not expose message bodies, captions, media, encrypted sender IDs, or moderation actions.
+- The UI shows aggregate metrics, user consent flags, channel settings, market quotes, moderation report metadata, and audit events. It supports user blocking/unblocking, channel enable/disable, and report status updates. It never exposes message bodies, captions, media, or encrypted sender IDs.
 
-This dashboard is an initial implementation, not a production security certification.
+## Render deployment\n\nThe repository root `render.yaml` includes a Starter Node web service for this dashboard. Set all six dashboard environment variables in Render after creating the service, and set `DASHBOARD_API_URL` to the API service's HTTPS origin. Set the same `DASHBOARD_API_TOKEN` on the API and dashboard services. Register the Google OAuth callback using the dashboard's final HTTPS hostname.\n\nDo not apply the Blueprint until you have reviewed the cost of all four Starter services. No services are created by committing this file.\n\nThis dashboard is an initial implementation, not a production security certification.
