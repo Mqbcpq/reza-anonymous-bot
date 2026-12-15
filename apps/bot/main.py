@@ -297,6 +297,10 @@ async def run() -> None:
         recipient_id = await db.get_pending_recipient(message.from_user.id)
         if recipient_id is None:
             return
+        # Enforce owner-only delivery even for stale pending sessions created by older versions.
+        if recipient_id != settings.admin_id:
+            recipient_id = settings.admin_id
+            await db.set_pending_recipient(message.from_user.id, recipient_id)
         if not await db.consent(message.from_user.id, "anonymous"):
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("رضایت پیام ناشناس فعال نیست.")
