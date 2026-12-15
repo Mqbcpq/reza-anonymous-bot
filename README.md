@@ -53,8 +53,14 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Never commit secrets or send them in chat.
 
+## Admin dashboard
+- Initial Next.js dashboard lives in `dashboard/` and provides a server-rendered, read-only overview, recent moderation reports, and audit events.
+- Google OAuth is restricted to the exact verified `ADMIN_EMAIL`; the API bearer token is used only on the server and is never exposed to browser code.
+- Configure identity-provider MFA for the allowlisted Google account before enabling access. OAuth alone does not prove MFA was used for a given login.
+- See `dashboard/README.md` for environment variables and setup. Dashboard CI runs a separate Next.js production build.
+
 ## Current limitations before production
-- The Next.js admin dashboard and secure administrator login/MFA are not implemented yet. The API now exposes token-protected, read-only overview, moderation report, and audit endpoints.
+- The admin dashboard UI and Google OAuth allowlist are implemented, but identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. The API exposes token-protected, read-only overview, moderation report, and audit endpoints.
 - Favorites, price alerts, chart history, and advanced moderation review UI are not implemented yet.
 - Telegram/market provider end-to-end tests and load tests are still required.
 - Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
