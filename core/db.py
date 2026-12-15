@@ -129,6 +129,21 @@ class Database:
         )
         return row is not None
 
+    async def block_user(self, user_id: int, reason: str = "recipient_block") -> None:
+        await self.require_pool().execute(
+            """INSERT INTO user_blocks(user_id, reason_code) VALUES($1,$2)
+               ON CONFLICT(user_id) DO UPDATE SET reason_code=EXCLUDED.reason_code""",
+            user_id, reason[:40],
+        )
+
+    async def add_report(self, reporter_id: int, encrypted_reported_user: str, route_message_id: int) -> int:
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO moderation_reports(reporter_user_id, encrypted_reported_user_id, route_message_id)
+               VALUES($1,$2,$3) RETURNING id""",
+            reporter_id, encrypted_reported_user, route_message_id,
+        )
+        return int(row["id"])
+
     async def add_audit(self, actor_id: int, event: str) -> None:
         await self.require_pool().execute(
             "INSERT INTO audit_events(actor_user_id, event_type) VALUES($1,$2)",
