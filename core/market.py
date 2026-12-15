@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -31,8 +32,8 @@ def _timestamp(item: dict[str, Any]) -> datetime:
 
 
 def convert_usdt_quote(price_usdt: float, usdt_toman: float, usd_toman: float) -> tuple[float, float]:
-    if price_usdt <= 0 or usdt_toman <= 0 or usd_toman <= 0:
-        raise ValueError("Market prices must be positive")
+    if not all(math.isfinite(value) and value > 0 for value in (price_usdt, usdt_toman, usd_toman)):
+        raise ValueError("Market prices must be finite and positive")
     # NerkhAra publishes crypto in USDT, not USD. Use the independently
     # observed USDT/IRT and USD/IRT quotes for the conversion.
     return price_usdt * usdt_toman, price_usdt * usdt_toman / usd_toman
@@ -70,10 +71,10 @@ class MarketProvider:
         usd_item, usdt_item = await asyncio.gather(self._fetch("usd"), self._fetch("usdt"))
         usd_toman = float(usd_item["price"])
         usdt_toman = float(usdt_item["price"])
-        if str(usd_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or usd_toman <= 0:
-            raise ValueError("USD source did not return a positive toman quote")
-        if str(usdt_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or usdt_toman <= 0:
-            raise ValueError("USDT source did not return a positive toman quote")
+        if str(usd_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or not math.isfinite(usd_toman) or usd_toman <= 0:
+            raise ValueError("USD source did not return a finite positive toman quote")
+        if str(usdt_item.get("unit", "")).upper() not in {"IRT", "TOMAN"} or not math.isfinite(usdt_toman) or usdt_toman <= 0:
+            raise ValueError("USDT source did not return a finite positive toman quote")
 
         assets: list[dict[str, Any]] = [{
             "symbol": "USDT",
@@ -95,6 +96,8 @@ class MarketProvider:
             price_toman, price_usd = convert_usdt_quote(price_usdt, usdt_toman, usd_toman)
             low = float(item["low_24h"]) if item.get("low_24h") is not None else None
             high = float(item["high_24h"]) if item.get("high_24h") is not None else None
+            if (low is not None and (not math.isfinite(low) or low <= 0)) or (high is not None and (not math.isfinite(high) or high <= 0)):
+                raise ValueError(f"{symbol} provider returned an invalid 24-hour range")
             assets.append({
                 "symbol": symbol,
                 "price_usdt": price_usdt,
