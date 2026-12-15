@@ -24,3 +24,6 @@ th { color:#aab6ce; font-weight:600; }
 .login .muted { margin-bottom:24px; }
 footer { margin:28px 0; }
 @media (max-width:600px) { .topbar { align-items:flex-start; flex-direction:column; } }
+.actions { display:flex; gap:6px; }
+.small { padding:7px 10px; font-size:12px; }
+.danger { background:#5b2935; color:#ffe8ed; }
