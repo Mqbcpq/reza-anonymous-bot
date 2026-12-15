@@ -1,73 +1,22 @@
 services:
-  - type: worker
+  - type: web
     name: reza-anonymous-bot
     runtime: python
-    plan: starter
-    region: ohio
+    plan: free
+    region: frankfurt
     buildCommand: pip install -r requirements.txt
-    startCommand: python -m apps.bot.main
-    envVars:
-      - key: BOT_TOKEN
-        sync: false
-      - key: DATABASE_URL
-        sync: false
-      - key: ENCRYPTION_KEY
-        sync: false
-      - key: ADMIN_ID
-        sync: false
-
-  - type: worker
-    name: reza-broadcast-worker
-    runtime: python
-    plan: starter
-    region: ohio
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m apps.worker.broadcast
-    envVars:
-      - key: BOT_TOKEN
-        sync: false
-      - key: DATABASE_URL
-        sync: false
-      - key: ENCRYPTION_KEY
-        sync: false
-      - key: ADMIN_ID
-        sync: false
-
-  - type: web
-    name: reza-anonymous-api
-    runtime: python
-    plan: starter
-    region: ohio
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn apps.api.main:app --host 0.0.0.0 --port $PORT
+    startCommand: python -m apps.service.main
     healthCheckPath: /health
     envVars:
+      - key: BOT_TOKEN
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: ENCRYPTION_KEY
         sync: false
       - key: ADMIN_ID
         sync: false
-      - key: DASHBOARD_API_TOKEN
-        sync: false
-  - type: web
-    name: reza-admin-dashboard
-    runtime: node
-    plan: starter
-    region: ohio
-    rootDir: dashboard
-    buildCommand: npm install && npm run build
-    startCommand: npm run start
-    envVars:
-      - key: AUTH_SECRET
-        sync: false
-      - key: AUTH_GOOGLE_ID
-        sync: false
-      - key: AUTH_GOOGLE_SECRET
-        sync: false
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: DASHBOARD_API_URL
-        sync: false
-      - key: DASHBOARD_API_TOKEN
-        sync: false
+      - key: RATE_LIMIT_PER_HOUR
+        value: "20"
+      - key: REPLY_ROUTE_TTL_DAYS
+        value: "7"
