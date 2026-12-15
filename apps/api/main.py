@@ -116,6 +116,8 @@ async def admin_users(limit: int = 50) -> dict:
 async def block_admin_user(user_id: int) -> dict:
     if user_id < 1:
         raise HTTPException(status_code=422, detail="Invalid user id")
+    if user_id == settings.admin_id:
+        raise HTTPException(status_code=409, detail="The configured admin account cannot be blocked here")
     try:
         await db.block_user(user_id, "admin_moderation")
         await db.add_audit(settings.admin_id, "admin_user_blocked")
