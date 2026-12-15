@@ -1,82 +1,206 @@
-"""Telegram bot entry point.
-
-This is the initial safe bootstrap. Message routing, encrypted reply routes,
-moderation, and queue-backed delivery will be added in subsequent modules.
-"""
 import asyncio
 import logging
 
-from aiogram import Bot, Dispatcher
-from aiogram.filters import Command
-from aiogram.types import Message
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command, CommandStart
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from pydantic import ValidationError
+
+from core.config import Settings
+from core.db import Database
+from core.privacy import RouteCipher
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+log = logging.getLogger("reza.bot")
 
 
-class Settings(BaseSettings):
-    bot_token: str
-    admin_id: int | None = None
-
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-
-settings = Settings()
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("reza_bot")
-
-dp = Dispatcher()
+def consent_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="فعال‌سازی پیام ناشناس", callback_data="consent:anonymous:on")],
+        [InlineKeyboardButton(text="فعال‌سازی اطلاعیه کانال", callback_data="consent:broadcast:on")],
+    ])
 
 
-@dp.message(Command("start"))
-async def start(message: Message) -> None:
-    await message.answer(
-        "سلام! به ربات پیام ناشناس خوش آمدی.\n"
-        "برای فعال‌کردن دریافت و ارسال پیام ناشناس، ابتدا دستور /consent را بخوان.\n"
-        "برای توضیحات حریم خصوصی: /privacy"
-    )
+async def run() -> None:
+    settings = Settings()
+    db = Database(settings)
+    await db.connect()
+    cipher = RouteCipher(settings)
+    bot = Bot(settings.bot_token.get_secret_value())
+    dp = Dispatcher()
 
+    @dp.message(CommandStart())
+    async def start(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        payload = (message.text or "").partition(" ")[2].strip()
+        if payload.startswith("to_"):
+            try:
+                recipient_id = int(payload[3:])
+            except ValueError:
+                await message.answer("لینک پیام معتبر نیست.")
+                return
+            if recipient_id == message.from_user.id:
+                await message.answer("نمی‌توانی برای خودت پیام بفرستی.")
+                return
+            await message.answer(
+                f"برای ارسال پیام ناشناس به این کاربر، دستور زیر را بفرست:\n"
+                f"/send {recipient_id}\n"
+                "پس از آن، پیام یا رسانه‌ات را در پیام بعدی ارسال کن. "
+                "برای استفاده باید رضایت پیام ناشناس را فعال کرده باشی."
+            )
+            return
+        await message.answer(
+            "سلام! به ربات پیام ناشناس خوش آمدی.\n"
+            "/consent — مدیریت رضایت‌ها\n"
+            "/privacy — حریم خصوصی\n"
+            "/myid — لینک اختصاصی دریافت پیام"
+        , reply_markup=consent_keyboard())
 
-@dp.message(Command("consent"))
-async def consent_info(message: Message) -> None:
-    await message.answer(
-        "با فعال‌سازی پیام ناشناس، اجازه می‌دهی پیام‌هایی که خودت ارسال می‌کنی "
-        "از طریق ربات منتقل شوند. محتوای پیام نباید در پایگاه داده یا لاگ برنامه ذخیره شود.\n"
-        "برای ادامه و ثبت رضایت، در نسخه بعدی دکمه تأیید صریح اضافه می‌شود. "
-        "فعلاً این قابلیت هنوز فعال نیست."
-    )
+    @dp.message(Command("myid"))
+    async def myid(message: Message) -> None:
+        me = await bot.get_me()
+        await message.answer(
+            f"لینک اختصاصی تو:\nhttps://t.me/{me.username}?start=to_{message.from_user.id}"
+        )
 
+    @dp.callback_query(F.data.startswith("consent:"))
+    async def consent_callback(call: CallbackQuery) -> None:
+        _, kind, state = call.data.split(":")
+        await db.ensure_user(call.from_user.id)
+        await db.set_consent(call.from_user.id, kind, state == "on")
+        await db.add_audit(call.from_user.id, f"consent_{kind}_{state}")
+        await call.answer("رضایت ثبت شد." if state == "on" else "لغو شد.")
+        if call.message:
+            await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
 
-@dp.message(Command("privacy"))
-async def privacy(message: Message) -> None:
-    await message.answer(
-        "حریم خصوصی: محتوای پیام‌ها و رسانه‌ها برای ذخیره‌سازی در پایگاه داده یا "
-        "لاگ برنامه طراحی نشده‌اند. اطلاعات مسیریابی پاسخ باید رمزگذاری‌شده و "
-        "دارای زمان انقضای کوتاه باشد. تا زمان تکمیل این کنترل‌ها، پیام حساس ارسال نکن."
-    )
+    @dp.message(Command("consent"))
+    async def consent(message: Message) -> None:
+        await message.answer(
+            "رضایت پیام ناشناس و اطلاعیه کانال مستقل هستند. هرکدام را جداگانه فعال کن.",
+            reply_markup=consent_keyboard(),
+        )
 
+    @dp.message(Command("stop"))
+    async def stop(message: Message) -> None:
+        await db.set_consent(message.from_user.id, "anonymous", False)
+        await db.clear_pending_recipient(message.from_user.id)
+        await db.add_audit(message.from_user.id, "consent_anonymous_off")
+        await message.answer("رضایت پیام ناشناس لغو شد.")
 
-@dp.message(Command("stop"))
-async def stop(message: Message) -> None:
-    await message.answer(
-        "لغو رضایت در نسخه عملیاتی هنوز پیاده‌سازی نشده است؛ "
-        "تا آن زمان قابلیت ارسال پیام ناشناس فعال نیست."
-    )
+    @dp.message(Command("unsubscribe"))
+    async def unsubscribe(message: Message) -> None:
+        await db.set_consent(message.from_user.id, "broadcast", False)
+        await db.add_audit(message.from_user.id, "consent_broadcast_off")
+        await message.answer("دریافت اطلاعیه‌ها لغو شد.")
 
+    @dp.message(Command("privacy"))
+    async def privacy(message: Message) -> None:
+        await message.answer(
+            "حریم خصوصی: متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند. "
+            "برای امکان پاسخ، شناسه فرستنده به‌صورت رمزگذاری‌شده و حداکثر تا "
+            f"{settings.reply_route_ttl_days} روز نگهداری می‌شود. اطلاعات فنی محدود "
+            "برای کنترل سوءاستفاده ثبت می‌شوند. رضایت پیام ناشناس و اطلاعیه مستقل است."
+        )
 
-@dp.message(Command("unsubscribe"))
-async def unsubscribe(message: Message) -> None:
-    await message.answer(
-        "لغو اطلاعیه‌ها در نسخه عملیاتی هنوز پیاده‌سازی نشده است؛ "
-        "ارسال اطلاعیه هم هنوز فعال نیست."
-    )
+    @dp.message(Command("send"))
+    async def send_command(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        if not await db.consent(message.from_user.id, "anonymous"):
+            await message.answer("ابتدا /consent را بزن و رضایت پیام ناشناس را فعال کن.")
+            return
+        try:
+            recipient_id = int((message.text or "").split(maxsplit=1)[1])
+        except (ValueError, IndexError):
+            await message.answer("فرمت درست: /send شناسه_گیرنده")
+            return
+        if recipient_id == message.from_user.id or await db.is_blocked(recipient_id):
+            await message.answer("ارسال به این گیرنده ممکن نیست.")
+            return
+        if not await db.consent(recipient_id, "anonymous"):
+            await message.answer("گیرنده هنوز دریافت پیام ناشناس را فعال نکرده است.")
+            return
+        if not await db.check_rate(message.from_user.id, settings.rate_limit_per_hour):
+            await message.answer("محدودیت ارسال ساعتی پر شده است.")
+            return
+        await db.set_pending_recipient(message.from_user.id, recipient_id)
+        await message.answer("حالا پیام یا رسانه‌ات را در پیام بعدی بفرست. این انتخاب ۱۰ دقیقه اعتبار دارد.")
 
+    @dp.message(F.reply_to_message)
+    async def reply_to_anonymous(message: Message) -> None:
+        route = await db.get_route(message.reply_to_message.message_id)
+        if not route:
+            return
+        try:
+            other_user_id = cipher.decrypt_user_id(route)
+            copied = await bot.copy_message(
+                chat_id=other_user_id,
+                from_chat_id=message.chat.id,
+                message_id=message.message_id,
+            )
+            await db.save_route(
+                copied.message_id,
+                cipher.encrypt_user_id(message.from_user.id),
+                settings.reply_route_ttl_days,
+            )
+            await message.reply("پاسخ ناشناس ارسال شد.")
+        except Exception:
+            log.warning("anonymous_reply_failed")
+            await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
 
-async def main() -> None:
-    bot = Bot(token=settings.bot_token)
+    @dp.message(F.chat.type == "private")
+    async def anonymous_message(message: Message) -> None:
+        if message.from_user.id == settings.admin_id:
+            return
+        recipient_id = await db.get_pending_recipient(message.from_user.id)
+        if recipient_id is None:
+            return
+        if not await db.consent(message.from_user.id, "anonymous"):
+            await db.clear_pending_recipient(message.from_user.id)
+            await message.answer("رضایت پیام ناشناس فعال نیست.")
+            return
+        if await db.is_blocked(recipient_id) or not await db.consent(recipient_id, "anonymous"):
+            await db.clear_pending_recipient(message.from_user.id)
+            await message.answer("ارسال به این گیرنده در دسترس نیست.")
+            return
+        if not await db.check_rate(message.from_user.id, settings.rate_limit_per_hour):
+            await db.clear_pending_recipient(message.from_user.id)
+            await message.answer("محدودیت ارسال ساعتی پر شده است.")
+            return
+        await db.clear_pending_recipient(message.from_user.id)
+        try:
+            copied = await bot.copy_message(
+                chat_id=recipient_id,
+                from_chat_id=message.chat.id,
+                message_id=message.message_id,
+            )
+            await db.save_route(
+                copied.message_id,
+                cipher.encrypt_user_id(message.from_user.id),
+                settings.reply_route_ttl_days,
+            )
+            await db.add_message_event(message.from_user.id, recipient_id, copied.message_id)
+            await message.answer("پیامت به‌صورت ناشناس ارسال شد.")
+        except Exception:
+            log.warning("anonymous_delivery_failed")
+            await message.answer("ارسال انجام نشد. مطمئن شو گیرنده ربات را استارت کرده است.")
+
+    @dp.channel_post()
+    async def channel_post(message: Message) -> None:
+        # Broadcast fan-out is intentionally disabled until the queue worker is deployed.
+        return
+
     try:
-        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+        await dp.start_polling(
+            bot,
+            allowed_updates=dp.resolve_used_update_types(),
+            close_bot_session=True,
+        )
     finally:
-        await bot.session.close()
+        await db.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(run())
+    except ValidationError:
+        log.error("Required configuration is missing or invalid; check Render environment variables.")
