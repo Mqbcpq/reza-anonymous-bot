@@ -1,17 +1,48 @@
 services:
   - type: worker
     name: reza-anonymous-bot
-    runtime: docker
+    runtime: python
     plan: starter
     region: ohio
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m apps.bot.main
     envVars:
       - key: BOT_TOKEN
         sync: false
       - key: DATABASE_URL
         sync: false
-      - key: REDIS_URL
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+
+  - type: worker
+    name: reza-broadcast-worker
+    runtime: python
+    plan: starter
+    region: ohio
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m apps.worker.broadcast
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+
+  - type: web
+    name: reza-anonymous-api
+    runtime: python
+    plan: starter
+    region: ohio
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn apps.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
         sync: false
       - key: ENCRYPTION_KEY
         sync: false
