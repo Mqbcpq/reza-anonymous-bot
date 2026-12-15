@@ -6,7 +6,9 @@ import { setChannelEnabled, setUserBlocked, updateReportStatus } from "../server
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
 type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
-type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };\ntype Channel = { channel_id: number; enabled: boolean; created_at: string };\ntype MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
+type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
+type Channel = { channel_id: number; enabled: boolean; created_at: string };
+type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
   return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
@@ -18,22 +20,31 @@ export default async function Home() {
 
   let overview: Overview | null = null;
   let reports: Report[] = [];
-  let users: AdminUser[] = [];\n  let channels: Channel[] = [];\n  let market: MarketSummary | null = null;
+  let users: AdminUser[] = [];
+  let channels: Channel[] = [];
+  let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    const [overviewData, reportData, auditData, userData, channelData, marketData] = await Promise.all([
+    const [overviewData, reportData, auditData, userData, channelData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit"),
-      getAdminData<{ items: AdminUser[] }>("users"),\n      getAdminData<{ items: Channel[] }>("channels"),\n      getAdminData<MarketSummary>("market/summary")
+      getAdminData<{ items: AdminUser[] }>("users"),
+      getAdminData<{ items: Channel[] }>("channels")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
     audit = auditData?.items ?? [];
-    users = userData?.items ?? [];\n    channels = channelData?.items ?? [];\n    market = marketData;
+    users = userData?.items ?? [];
+    channels = channelData?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
+  }
+  try {
+    market = await getAdminData<MarketSummary>("market/summary");
+  } catch {
+    market = null;
   }
 
   return (
