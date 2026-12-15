@@ -67,6 +67,44 @@ async def admin_overview() -> dict:
         raise HTTPException(status_code=503, detail="Dashboard data is temporarily unavailable") from exc
 
 
+@app.get("/admin/users", dependencies=[Depends(require_dashboard_admin)])
+async def admin_users(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_users(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="User data is temporarily unavailable") from exc
+
+
+@app.post("/admin/users/{user_id}/block", dependencies=[Depends(require_dashboard_admin)])
+async def block_admin_user(user_id: int) -> dict:
+    if user_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid user id")
+    try:
+        await db.block_user(user_id, "admin_moderation")
+        await db.add_audit(settings.admin_id, "admin_user_blocked")
+        return {"updated": True, "user_id": user_id, "blocked": True}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="User moderation is temporarily unavailable") from exc
+
+
+@app.post("/admin/users/{user_id}/unblock", dependencies=[Depends(require_dashboard_admin)])
+async def unblock_admin_user(user_id: int) -> dict:
+    if user_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid user id")
+    try:
+        updated = await db.unblock_user(user_id)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Blocked user not found")
+        await db.add_audit(settings.admin_id, "admin_user_unblocked")
+        return {"updated": True, "user_id": user_id, "blocked": False}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="User moderation is temporarily unavailable") from exc
+
+
 @app.get("/admin/moderation/reports", dependencies=[Depends(require_dashboard_admin)])
 async def moderation_reports(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
