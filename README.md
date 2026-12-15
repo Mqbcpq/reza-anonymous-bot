@@ -55,12 +55,16 @@ Never commit secrets or send them in chat.
 
 ## Free hosting layout
 
-- `render.yaml` defines exactly one `plan: free` web service; no paid workers, paid API, or paid dashboard services are created.
-- `apps.service.main` runs the Telegram polling bot, broadcast worker, and a minimal HTTP health listener in the same process.
-- Render Free services can sleep after 15 minutes without inbound traffic and may restart. The GitHub Actions workflow `free-service-keepalive.yml` pings the health endpoint every 10 minutes when the repository secret `RENDER_HEALTH_URL` is configured. This is best-effort, not an uptime guarantee.
-- Render provides 750 free instance hours per workspace each calendar month. One continuously warm service uses almost all of that allowance; do not add another always-on Render service.
-- The API and Next.js dashboard remain in the repository but are not deployed in this free layout. The bot's core messaging and broadcast functions run without them.
-- Set `RENDER_HEALTH_URL` to `https://YOUR-SERVICE.onrender.com/health` in GitHub Actions repository secrets after the free service is created.
+## Free hosting layout
+
+- The repository is public, so standard GitHub-hosted `ubuntu-latest` runners are free and unlimited under GitHub's published Actions policy.
+- `.github/workflows/free-bot-runtime.yml` starts the bot and broadcast worker every six hours. Each run is capped at just under six hours and exits cleanly before the next scheduled run.
+- This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
+- The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
+- Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
+- The Neon database remains the persistent store; migrations 001–005 were previously applied. No paid Render services are used.
+
+
 
 ## Admin dashboard
 - Next.js dashboard in `dashboard/` provides server-rendered overview metrics, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
