@@ -1,0 +1,92 @@
+import asyncpg
+from core.config import Settings
+
+
+class Database:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.pool: asyncpg.Pool | None = None
+
+    async def connect(self) -> None:
+        self.pool = await asyncpg.create_pool(
+            self.settings.database_url.get_secret_value(),
+            min_size=1,
+            max_size=5,
+            command_timeout=15,
+            ssl="require",
+        )
+
+    async def close(self) -> None:
+        if self.pool:
+            await self.pool.close()
+
+    def require_pool(self) -> asyncpg.Pool:
+        if self.pool is None:
+            raise RuntimeError("Database pool is not initialized")
+        return self.pool
+
+    async def ensure_user(self, user_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO app_users(user_id) VALUES($1)
+               ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()""",
+            user_id,
+        )
+
+    async def consent(self, user_id: int, kind: str) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT enabled FROM consent_records WHERE user_id=$1 AND consent_type=$2",
+            user_id, kind,
+        )
+        return bool(row and row["enabled"])
+
+    async def set_consent(self, user_id: int, kind: str, enabled: bool) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO consent_records(user_id, consent_type, enabled, updated_at)
+               VALUES($1,$2,$3,now())
+               ON CONFLICT(user_id, consent_type)
+               DO UPDATE SET enabled=EXCLUDED.enabled, updated_at=now()""",
+            user_id, kind, enabled,
+        )
+
+    async def is_blocked(self, user_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT 1 FROM user_blocks WHERE user_id=$1", user_id
+        )
+        return row is not None
+
+    async def check_rate(self, user_id: int, limit: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            """SELECT count(*) AS n FROM message_events
+               WHERE sender_user_id=$1 AND created_at > now() - interval '1 hour'""",
+            user_id,
+        )
+        return int(row["n"]) < limit
+
+    async def add_message_event(self, sender_id: int, recipient_id: int, route_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO message_events(sender_user_id, recipient_user_id, route_message_id)
+               VALUES($1,$2,$3)""",
+            sender_id, recipient_id, route_id,
+        )
+
+    async def save_route(self, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO reply_routes_v2(message_id, encrypted_sender_id, expires_at)
+               VALUES($1,$2,now()+($3 * interval '1 day'))
+               ON CONFLICT(message_id) DO NOTHING""",
+            message_id, encrypted_sender, ttl_days,
+        )
+
+    async def get_route(self, message_id: int) -> str | None:
+        row = await self.require_pool().fetchrow(
+            """SELECT encrypted_sender_id FROM reply_routes_v2
+               WHERE message_id=$1 AND expires_at > now()""",
+            message_id,
+        )
+        return row["encrypted_sender_id"] if row else None
+
+    async def add_audit(self, actor_id: int, event: str) -> None:
+        await self.require_pool().execute(
+            "INSERT INTO audit_events(actor_user_id, event_type) VALUES($1,$2)",
+            actor_id, event[:80],
+        )
