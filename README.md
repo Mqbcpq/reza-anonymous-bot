@@ -1,40 +1,64 @@
 # Reza Anonymous Bot
 
-Privacy-first Telegram bot project. This repository is under active implementation and is not yet production-ready.
+Privacy-first Telegram anonymous messaging, optional channel announcements, and market-data API.
 
 ## Stack
 - Python 3.12, aiogram 3, FastAPI
 - Neon PostgreSQL
-- Render worker and API web service
+- Render workers and API web service
 
 ## Local setup
-1. Create a virtual environment and install `requirements.txt`.
-2. Copy `.env.example` to `.env`.
-3. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
-4. Apply `migrations/001_privacy_first_schema.sql` to a development database.
-5. Run `python -m apps.bot.main` for the bot.
-6. Run `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000` for the API.
+1. Create a Python 3.12 virtual environment.
+2. Install dependencies: `pip install -r requirements.txt`.
+3. Copy `.env.example` to `.env`.
+4. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
+5. Apply migrations `001`, `002`, and `003` in order.
+6. Start the bot: `python -m apps.bot.main`.
+7. Start the broadcast worker separately: `python -m apps.worker.broadcast`.
+8. Start the API: `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000`.
 
-Generate a Fernet encryption key:
+Generate an encryption key:
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-## Privacy
-- Message content and media are not inserted into application tables or logged by application code.
-- Sender IDs used for reply routing are encrypted and expire.
-- Anonymous messaging and channel announcements use separate consent records.
-- Message metadata is retained for rate limiting and audit without content.
-- Never commit tokens, database URLs, or encryption keys.
+## Implemented
+- Independent consent records for anonymous messaging and broadcast notices.
+- `/stop` and `/unsubscribe` consent withdrawal.
+- Anonymous text/media delivery by Telegram copy, with encrypted short-lived reply routes.
+- `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
+- Sender rate limiting using keyed pseudonymous fingerprints.
+- Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
+- Queue-based channel post fan-out to users who explicitly opted into announcements.
+- Broadcast retry tracking, consent re-check before delivery, and automatic expiry cleanup.
+- Market summary API at `GET /market/summary` and bot command `/price`.
+- Source timestamp checks; stale or invalid market data returns unavailable rather than being presented as live.
+- Additive Neon schema migrations; the existing legacy tables are retained.
+- GitHub Actions syntax compilation and privacy unit tests.
 
-## Implemented foundation
-- Explicit opt-in for anonymous messaging and broadcast notices.
-- /stop and /unsubscribe consent withdrawal.
-- /privacy and /myid.
-- Text/media copy-based anonymous delivery and reply routing with encrypted sender IDs.
-- Hourly sender rate limit and expiring pending recipient selection.
-- FastAPI health endpoint.
-- Additive database migration.
+## Privacy model
+- Message text, captions, and media are not stored in application tables or application logs.
+- Reply routing stores encrypted sender IDs with a configurable expiry.
+- Rate-limit event records use keyed fingerprints rather than raw sender IDs.
+- Broadcast records store only message/channel identifiers and delivery status.
+- Audit events store action labels, not message content.
 
-## Not yet production-ready
-Broadcast fan-out worker, live market data providers, alert scheduler, dashboard authentication/UI, abuse-reporting workflow, comprehensive tests, and production deployment verification remain to be completed. Do not announce this bot as fully operational until these are implemented and tested.
+## Environment variables
+- `BOT_TOKEN`
+- `DATABASE_URL` (use Neon pooled connection URL for long-running app services)
+- `ENCRYPTION_KEY` (Fernet key; keep private)
+- `ADMIN_ID` (numeric Telegram user ID)
+- `RATE_LIMIT_PER_HOUR` (optional; defaults to 20)
+- `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
+
+Never commit secrets or send them in chat.
+
+## Current limitations before production
+- The Next.js admin dashboard and secure administrator login/MFA are not implemented yet.
+- Favorites, price alerts, chart history, and advanced moderation review UI are not implemented yet.
+- Telegram/market provider end-to-end tests and load tests are still required.
+- Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
+- The NerkhAra market adapter must be verified against live responses in the deployed environment.
+- Render services are described in `render.yaml` but have not been created or deployed.
+
+Do not treat the repository as a fully production-certified system until the remaining checks and dashboard work are complete.
