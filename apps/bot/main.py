@@ -4,7 +4,7 @@ import logging
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, MessageReactionUpdated, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from pydantic import ValidationError
 
 from core.config import Settings
@@ -297,11 +297,6 @@ async def run() -> None:
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
-            await db.save_message_pair(
-                other_user_id, copied.message_id,
-                message.chat.id, message.message_id,
-                settings.reply_route_ttl_days,
-            )
         except Exception:
             log.warning("anonymous_reply_failed")
             await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
@@ -371,11 +366,6 @@ async def run() -> None:
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
             )
-            await db.save_message_pair(
-                recipient_id, copied.message_id,
-                message.chat.id, message.message_id,
-                settings.reply_route_ttl_days,
-            )
             await db.add_message_event(
                 cipher.fingerprint(message.from_user.id),
                 cipher.fingerprint(recipient_id),
@@ -387,28 +377,6 @@ async def run() -> None:
         except Exception:
             log.warning("anonymous_delivery_failed")
             await message.answer("ارسال انجام نشد. مطمئن شو گیرنده ربات را استارت کرده است.")
-
-    @dp.message_reaction()
-    async def sync_message_reaction(update: MessageReactionUpdated) -> None:
-        # Reactions are mirrored only between the two bot-copied messages.
-        if update.user is None or update.actor_chat is not None:
-            return
-        pair = await db.get_message_pair(update.chat.id, update.message_id)
-        if pair is None:
-            return
-        peer_chat_id, peer_message_id = pair
-        try:
-            # Preserve standard emoji reactions and reaction removals.
-            reactions = [r for r in update.new_reaction if getattr(r, "type", None) == "emoji"]
-            if len(reactions) != len(update.new_reaction):
-                return
-            await bot.set_message_reaction(
-                chat_id=peer_chat_id,
-                message_id=peer_message_id,
-                reaction=reactions,
-            )
-        except Exception:
-            log.warning("reaction_sync_failed")
 
     @dp.channel_post()
     async def channel_post(message: Message) -> None:
