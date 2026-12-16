@@ -12,7 +12,7 @@ Telegram messaging bot that forwards messages to its owner with a clear sender-i
 2. Install dependencies: `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`.
 4. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
-5. Apply migrations `001` through `005` in order (the current dashboard endpoints use the existing schema).
+5. Apply migrations `001` through `006` in order. Migration `006` adds the metadata-only conversation/ticket core and preference/outbox foundations.
 6. Start the bot: `python -m apps.bot.main`.
 7. Start the broadcast worker separately: `python -m apps.worker.broadcast`.
 8. Start the API: `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000`.
@@ -66,7 +66,7 @@ Never commit secrets or send them in chat.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
-- The Neon database remains the persistent store; migrations 001–005 were previously applied. No paid Render services are used.
+- The Neon database remains the persistent store; migrations 001–005 were previously applied on the existing database; migration 006 must be applied separately before enabling the new ticket features in a deployed bot. No paid Render services are used.
 
 
 
