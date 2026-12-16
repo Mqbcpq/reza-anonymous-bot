@@ -93,6 +93,48 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
     return True
 
 
+async def dispatch_due_announcements(pool: asyncpg.Pool, limit: int = 20) -> int:
+    """Move due scheduled announcements into the existing idempotent broadcast queue."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            rows = await conn.fetch(
+                """SELECT id,source_chat_id,source_message_id
+                   FROM scheduled_announcements
+                   WHERE status='queued' AND scheduled_at <= now()
+                   ORDER BY scheduled_at FOR UPDATE SKIP LOCKED LIMIT $1""",
+                limit,
+            )
+            for row in rows:
+                await conn.execute(
+                    """INSERT INTO broadcast_jobs(channel_id,source_message_id)
+                       VALUES($1,$2) ON CONFLICT(channel_id,source_message_id) DO NOTHING""",
+                    row["source_chat_id"], row["source_message_id"],
+                )
+                job_id = await conn.fetchval(
+                    "SELECT id FROM broadcast_jobs WHERE channel_id=$1 AND source_message_id=$2",
+                    row["source_chat_id"], row["source_message_id"],
+                )
+                await conn.execute(
+                    """UPDATE scheduled_announcements
+                       SET status='processing', broadcast_job_id=$2 WHERE id=$1""",
+                    row["id"], job_id,
+                )
+            return len(rows)
+
+
+async def sync_scheduled_announcements(pool: asyncpg.Pool) -> None:
+    await pool.execute(
+        """UPDATE scheduled_announcements s
+           SET status=CASE WHEN j.status='sent' THEN 'sent'
+                           WHEN j.status='failed' THEN 'failed'
+                           ELSE s.status END,
+               sent_at=CASE WHEN j.status='sent' THEN COALESCE(s.sent_at,now()) ELSE s.sent_at END
+           FROM broadcast_jobs j
+           WHERE s.broadcast_job_id=j.id AND s.status='processing'
+             AND j.status IN ('sent','failed')"""
+    )
+
+
 async def run() -> None:
     settings = Settings()
     if settings.bot_token is None:
@@ -103,6 +145,7 @@ async def run() -> None:
     )
     bot = Bot(settings.bot_token.get_secret_value())
     last_cleanup = 0.0
+    last_schedule_dispatch = 0.0
     try:
         while True:
             try:
@@ -111,6 +154,17 @@ async def run() -> None:
                     await pool.execute("DELETE FROM reply_routes_v3 WHERE expires_at <= now()")
                     await pool.execute("DELETE FROM pending_recipients WHERE expires_at <= now()")
                     last_cleanup = now
+                if now - last_schedule_dispatch >= 15:
+                    due = await dispatch_due_announcements(pool)
+                    await sync_scheduled_announcements(pool)
+                    if due:
+                        log.info("scheduled_announcements_dispatched count=%s", due)
+                    last_schedule_dispatch = now
+                await pool.execute(
+                    """INSERT INTO worker_heartbeats(worker_name,last_seen_at,details)
+                       VALUES('broadcast',now(),'{}'::jsonb)
+                       ON CONFLICT(worker_name) DO UPDATE SET last_seen_at=now(),details=EXCLUDED.details"""
+                )
                 job = await claim_one(pool)
                 if job:
                     log.info("broadcast_job_claimed job_id=%s", job["id"])
