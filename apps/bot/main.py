@@ -490,6 +490,45 @@ async def run() -> None:
         cancelled = await db.cancel_scheduled_announcement(int(raw_id), message.from_user.id)
         await message.answer("زمان‌بندی لغو شد." if cancelled else "زمان‌بندی پیدا نشد یا قبلاً پردازش شده است.")
 
+    @dp.message(Command("automation"))
+    async def automation(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
+            return
+        parts = (message.text or "").partition(" ")[2].strip().split()
+        if not parts or parts[0] == "list":
+            rules = await db.list_automation_rules()
+            await message.answer("\n".join(
+                f"#{r['id']} · {r['action_type']}={r['action_value']} · نوع پیام: {r['message_type'] or 'همه'}"
+                for r in rules
+            ) or "قانون اتوماسیونی ثبت نشده است.")
+            return
+        if parts[0] == "add" and len(parts) in {3, 4}:
+            action = {"priority": "set_priority", "category": "set_category", "notify": "notify_admins"}.get(parts[1])
+            if not action:
+                await message.answer("عملیات مجاز: priority، category یا notify")
+                return
+            value = "notify" if action == "notify_admins" else parts[2]
+            message_type = parts[3] if len(parts) == 4 and parts[3] != "any" else None
+            try:
+                rule_id = await db.add_automation_rule(message.from_user.id, action, value, message_type)
+            except ValueError as exc:
+                await message.answer(str(exc))
+                return
+            await db.add_audit(message.from_user.id, "automation_rule_created")
+            await message.answer(f"قانون اتوماسیون #{rule_id} ثبت شد.")
+            return
+        if parts[0] == "delete" and len(parts) == 2 and parts[1].isdigit():
+            deleted = await db.delete_automation_rule(int(parts[1]))
+            if deleted:
+                await db.add_audit(message.from_user.id, "automation_rule_deleted")
+            await message.answer("قانون حذف شد." if deleted else "قانون پیدا نشد.")
+            return
+        await message.answer(
+            "دستورها:\n/automation list\n/automation add priority urgent voice\n"
+            "/automation add category media photo\n/automation add notify notify text\n"
+            "/automation delete ID"
+        )
+
     @dp.message(Command("rate_limit"))
     async def rate_limit(message: Message) -> None:
         if await db.admin_role(message.from_user.id) != "owner":
@@ -762,6 +801,10 @@ async def run() -> None:
             ticket_ref = await db.record_inbound_conversation_message(
                 message.from_user.id, recipient_id, copied.message_id, message.content_type
             )
+            try:
+                await db.apply_ticket_automation(ticket_ref, message.content_type)
+            except Exception as exc:
+                log.warning("ticket_automation_failed error_type=%s", type(exc).__name__)
             # Keep sender details compact and attached to the forwarded message.
             import html
 
