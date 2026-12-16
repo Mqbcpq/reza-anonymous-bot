@@ -254,6 +254,80 @@ class Database:
             for r in rows
         ]
 
+    async def record_inbound_conversation_message(
+        self, sender_id: int, recipient_id: int, route_message_id: int, message_type: str
+    ) -> str:
+        """Record message metadata only; never persist Telegram text or media."""
+        import secrets
+
+        pool = self.require_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """SELECT id, public_ref FROM conversations
+                       WHERE sender_user_id=$1 AND recipient_user_id=$2
+                         AND status IN ('open','pending')
+                       ORDER BY updated_at DESC LIMIT 1 FOR UPDATE""",
+                    sender_id, recipient_id,
+                )
+                if row is None:
+                    public_ref = f"RZ-{secrets.token_hex(4).upper()}"
+                    row = await conn.fetchrow(
+                        """INSERT INTO conversations
+                           (public_ref, sender_user_id, recipient_user_id, message_count, last_route_message_id)
+                           VALUES($1,$2,$3,1,$4)
+                           RETURNING id, public_ref""",
+                        public_ref, sender_id, recipient_id, route_message_id,
+                    )
+                else:
+                    await conn.execute(
+                        """UPDATE conversations SET message_count=message_count+1,
+                           last_route_message_id=$2, last_message_at=now(), updated_at=now()
+                           WHERE id=$1""",
+                        row["id"], route_message_id,
+                    )
+                await conn.execute(
+                    """INSERT INTO conversation_events
+                       (conversation_id,event_type,message_type,route_message_id,actor_user_id)
+                       VALUES($1,'message_received',$2,$3,$4)""",
+                    row["id"], message_type[:24], route_message_id, sender_id,
+                )
+                return str(row["public_ref"])
+
+    async def user_latest_conversation(self, user_id: int) -> dict | None:
+        row = await self.require_pool().fetchrow(
+            """SELECT public_ref,status,category,priority,message_count,created_at,updated_at
+               FROM conversations WHERE sender_user_id=$1
+               ORDER BY updated_at DESC LIMIT 1""",
+            user_id,
+        )
+        if row is None:
+            return None
+        return {
+            "public_ref": row["public_ref"], "status": row["status"],
+            "category": row["category"], "priority": row["priority"],
+            "message_count": int(row["message_count"]),
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
+
+    async def dashboard_conversations(self, limit: int = 50, status: str | None = None) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT public_ref,sender_user_id,status,category,priority,message_count,
+                      created_at,updated_at,last_message_at
+               FROM conversations
+               WHERE ($2::text IS NULL OR status=$2)
+               ORDER BY updated_at DESC LIMIT $1""",
+            limit, status,
+        )
+        return [
+            {"public_ref": r["public_ref"], "sender_user_id": int(r["sender_user_id"]),
+             "status": r["status"], "category": r["category"], "priority": r["priority"],
+             "message_count": int(r["message_count"]), "created_at": r["created_at"].isoformat(),
+             "updated_at": r["updated_at"].isoformat(), "last_message_at": r["last_message_at"].isoformat()}
+            for r in rows
+        ]
+
     async def update_report_status(self, report_id: int, status: str) -> bool:
         result = await self.require_pool().execute(
             "UPDATE moderation_reports SET status=$2 WHERE id=$1 AND status='open'",
