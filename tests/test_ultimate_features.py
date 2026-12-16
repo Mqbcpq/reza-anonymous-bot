@@ -122,3 +122,15 @@ def test_personal_data_export_and_erasure_cover_legacy_encrypted_routes():
     assert "delete_legacy_route_v3" in bot
     assert "delete_legacy_route_v2" in bot
     assert "delete_legacy_moderation_report" in bot
+
+
+def test_unanswered_ticket_reminders_are_deduplicated_and_audited():
+    migration = Path("migrations/011_unanswered_reminders.sql").read_text(encoding="utf-8")
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS unanswered_reminders" in migration
+    assert "UNIQUE(conversation_id,reminder_day)" in migration
+    assert "send_unanswered_reminders" in worker
+    assert "last_message_at <= now()-interval '24 hours'" in worker
+    assert "last_reminder_at=now()" in worker
+    assert "status='open'" in db
