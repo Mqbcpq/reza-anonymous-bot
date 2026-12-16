@@ -43,7 +43,8 @@ async def run() -> None:
         await message.answer(
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
-            "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
+            "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
+            "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
@@ -60,7 +61,6 @@ async def run() -> None:
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
             "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
-            "/unsubscribe — لغو اطلاعیه‌ها\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
@@ -76,11 +76,8 @@ async def run() -> None:
         )
 
     @dp.message(Command("unsubscribe"))
-    async def unsubscribe(message: Message) -> None:
-        await db.ensure_user(message.from_user.id)
-        await db.set_consent(message.from_user.id, "broadcast", False)
-        await db.add_audit(message.from_user.id, "consent_broadcast_off")
-        await message.answer("دریافت اطلاعیه‌ها لغو شد.")
+    async def obsolete_unsubscribe(message: Message) -> None:
+        await message.answer("این دستور دیگر فعال نیست.")
 
     @dp.message(Command("price"))
     async def price(message: Message) -> None:
@@ -136,7 +133,7 @@ async def run() -> None:
             await message.answer(
                 "برای ارسال اطلاعیه، ابتدا پیام یا رسانه موردنظر را برای ربات بفرست، "
                 "سپس روی همان پیام Reply کن و /broadcast را ارسال کن. "
-                "اطلاعیه برای همه کاربران ثبت‌شده ارسال می‌شود، مگر کسانی که /unsubscribe زده باشند."
+                "اطلاعیه برای همه کاربران ثبت‌شده ارسال می‌شود."
             )
             return
         confirmation = (message.text or "").partition(" ")[2].strip().lower()
@@ -151,7 +148,7 @@ async def run() -> None:
         )
         if queued:
             await db.add_audit(message.from_user.id, "admin_broadcast_queued")
-            await message.answer("اطلاعیه در صف ارسال قرار گرفت و برای همه کاربران ثبت‌شده ارسال می‌شود؛ کاربران لغو‌عضویت‌کرده مستثنا هستند.")
+            await message.answer("اطلاعیه در صف ارسال قرار گرفت و برای همه کاربران ثبت‌شده ارسال می‌شود.")
         else:
             await message.answer("این پیام قبلاً برای ارسال ثبت شده است.")
 
