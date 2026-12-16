@@ -71,7 +71,7 @@ Never commit secrets or send them in chat.
 
 
 ## Admin dashboard
-- Next.js dashboard in `dashboard/` provides server-rendered overview metrics, support conversation queue and status/priority/category controls, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
+- Next.js dashboard in `dashboard/` provides server-rendered overview metrics, support conversation queue, query/status/priority/category filters, supervisor assignment and status/priority/category controls, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
 - Google OAuth is restricted to the exact verified `ADMIN_EMAIL`; the API bearer token is used only on the server and is never exposed to browser code.
 - Configure identity-provider MFA for the allowlisted Google account before enabling access. OAuth alone does not prove MFA was used for a given login.
 - See `dashboard/README.md` for environment variables and setup. Dashboard CI runs a separate Next.js production build.
