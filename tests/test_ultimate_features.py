@@ -202,3 +202,15 @@ def test_dashboard_ticket_search_and_filters_are_wired_to_api():
     assert 'name="priority"' in page
     assert "query?.forEach" in helper
     assert "q: str | None" in api
+
+
+def test_automation_rules_are_allowlisted_and_metadata_only():
+    migration = Path("migrations/015_metadata_automation.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    assert "CHECK (trigger_type IN ('new_ticket'))" in migration
+    assert "CHECK (action_type IN ('set_priority','set_category','notify_admins'))" in migration
+    assert "apply_ticket_automation" in db
+    assert 'Command("automation")' in bot
+    assert '"/admin/automation"' in api
