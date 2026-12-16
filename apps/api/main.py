@@ -226,13 +226,47 @@ async def update_admin_conversation(public_ref: str, payload: ConversationUpdate
 
 
 @app.get("/admin/conversations", dependencies=[Depends(require_dashboard_admin)])
-async def admin_conversations(limit: int = 50, status: Literal["open", "pending", "resolved", "closed"] | None = None) -> dict:
+async def admin_conversations(
+    limit: int = 50,
+    status: Literal["open", "pending", "resolved", "closed"] | None = None,
+    q: str | None = None,
+    priority: Literal["low", "normal", "high", "urgent"] | None = None,
+    category: str | None = None,
+) -> dict:
     if not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    if q is not None and len(q) > 80:
+        raise HTTPException(status_code=422, detail="q must be at most 80 characters")
+    if category is not None and len(category) > 40:
+        raise HTTPException(status_code=422, detail="category must be at most 40 characters")
     try:
-        return {"items": await db.dashboard_conversations(limit, status)}
+        return {"items": await db.dashboard_conversations(limit, status, q, priority, category)}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Conversation data is temporarily unavailable") from exc
+
+
+class ConversationAssignment(BaseModel):
+    admin_id: int
+
+
+@app.post("/admin/conversations/{public_ref}/assign")
+async def assign_admin_conversation(
+    public_ref: str,
+    payload: ConversationAssignment,
+    admin: Annotated[dict, Depends(require_dashboard_supervisor)],
+) -> dict:
+    if not public_ref.startswith("RZ-") or len(public_ref) > 16 or payload.admin_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid ticket or admin id")
+    try:
+        assigned = await db.assign_conversation(public_ref, payload.admin_id, admin["telegram_user_id"])
+        if not assigned:
+            raise HTTPException(status_code=404, detail="Ticket or eligible support admin not found")
+        await db.add_audit(admin["telegram_user_id"], "conversation_assigned")
+        return {"assigned": True, "public_ref": public_ref, "admin_id": payload.admin_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Ticket assignment failed") from exc
 
 
 @app.get("/admin/analytics", dependencies=[Depends(require_dashboard_admin)])
