@@ -61,7 +61,7 @@ Never commit secrets or send them in chat.
 ## Free hosting layout
 
 - The repository is public, so standard GitHub-hosted `ubuntu-latest` runners are free and unlimited under GitHub's published Actions policy.
-- `.github/workflows/free-bot-runtime.yml` starts the bot and broadcast worker every six hours. Each run is capped at just under six hours and exits cleanly before the next scheduled run.
+- `.github/workflows/free-bot-runtime.yml` starts the bot and broadcast worker every six hours.\n- `.github/workflows/encrypted-db-backup.yml` creates a weekly encrypted PostgreSQL backup and verifies a restore in a disposable PostgreSQL service. It requires the `BACKUP_DATABASE_URL` (direct, unpooled Neon URL) and `BACKUP_ENCRYPTION_KEY` GitHub Actions secrets; without them it fails closed. See `docs/BACKUP_AND_RESTORE.md`. Each run is capped at just under six hours and exits cleanly before the next scheduled run.
 - This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
