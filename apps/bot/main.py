@@ -73,6 +73,7 @@ async def run() -> None:
             "/admins — فهرست مدیران (فقط مالک)\n"
             "/admin_add ID role — افزودن مدیر\n"
             "/admin_remove ID — حذف دسترسی مدیر\n"
+            "/admin_email ID email — اتصال حساب OAuth مدیر\n"
             "/schedule — زمان‌بندی اطلاعیه با Reply و زمان ISO\n"
             "/feedback 1..5 — ثبت بازخورد\n"
             "/poll question | option1 | option2 — نظرسنجی\n"
@@ -219,6 +220,25 @@ async def run() -> None:
         await db.add_admin(admin_id, parts[2], message.from_user.id)
         await db.add_audit(message.from_user.id, "admin_account_added")
         await message.answer("مدیر با موفقیت اضافه شد.")
+
+    @dp.message(Command("admin_email"))
+    async def set_admin_email_command(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) != "owner":
+            return
+        parts = (message.text or "").split()
+        if len(parts) != 3 or not parts[1].isdigit():
+            await message.answer("روش استفاده: /admin_email TELEGRAM_ID verified@email.com")
+            return
+        email = parts[2].strip().lower()
+        if len(email) > 254 or email.count("@") != 1 or "." not in email.rsplit("@", 1)[-1]:
+            await message.answer("نشانی ایمیل معتبر نیست.")
+            return
+        updated = await db.set_admin_email(int(parts[1]), email)
+        if updated:
+            await db.add_audit(message.from_user.id, "admin_dashboard_email_updated")
+            await message.answer("ایمیل مدیر ثبت شد. مالک باید این ایمیل را به ADMIN_EMAILS پنل اضافه کند تا ورود OAuth فعال شود.")
+        else:
+            await message.answer("مدیر فعال پیدا نشد یا تغییر ایمیل مالک از این دستور مجاز نیست.")
 
     @dp.message(Command("admin_remove"))
     async def remove_admin_command(message: Message) -> None:
