@@ -134,3 +134,11 @@ def test_unanswered_ticket_reminders_are_deduplicated_and_audited():
     assert "last_message_at <= now()-interval '24 hours'" in worker
     assert "last_reminder_at=now()" in worker
     assert "status='open'" in db
+
+
+def test_queued_deliveries_recheck_opt_out_before_sending():
+    migration = Path("migrations/012_respect_live_opt_out.sql").read_text(encoding="utf-8")
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    assert "CHECK (status IN ('queued','sent','failed','skipped'))" in migration
+    assert worker.count("SELECT announcement_opt_out FROM user_preferences WHERE user_id=$1") >= 2
+    assert "user_opted_out" in worker
