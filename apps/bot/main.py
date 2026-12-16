@@ -105,7 +105,8 @@ async def run() -> None:
         announcements = "خاموش" if prefs["announcement_opt_out"] else "روشن"
         await message.answer(
             f"تنظیمات فعلی\nاطلاعیه‌های مدیریتی: {announcements}\n"
-            "برای تغییر: /announcements off یا /announcements on"
+            f"زبان: {prefs['language']}\nاعلان پاسخ: {'روشن' if prefs['reply_notifications'] else 'خاموش'}\n"
+            "برای تغییر: /announcements off|on و /reply_notifications off|on"
         )
 
     @dp.message(Command("announcements"))
