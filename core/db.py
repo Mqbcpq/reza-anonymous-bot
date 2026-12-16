@@ -566,10 +566,15 @@ class Database:
                  "created_at": r["created_at"].isoformat()} for r in rows]
 
     async def maintenance_mode(self) -> bool:
+        import json
         value = await self.require_pool().fetchval(
             "SELECT setting_value FROM bot_settings WHERE setting_key='maintenance_mode'"
         )
-        return bool(value) if value is not None else False
+        if value is None:
+            return False
+        if isinstance(value, str):
+            value = json.loads(value)
+        return bool(value)
 
     async def set_maintenance_mode(self, enabled: bool, actor_id: int) -> None:
         await self.require_pool().execute(
