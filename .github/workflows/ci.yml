@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m compileall -q apps core tests
+      - run: python -m compileall -q apps core tests scripts
       - run: PYTHONPATH=. pytest -q
 
   dashboard:
