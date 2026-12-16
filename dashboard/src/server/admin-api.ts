@@ -1,7 +1,7 @@
 import "server-only";
 import { auth } from "../../auth";
 
-const allowed = new Set(["overview", "users", "moderation/reports", "audit", "market/summary", "channels", "conversations", "analytics", "feedback", "scheduled-announcements", "health", "polls", "admins", "me"]);
+const allowed = new Set(["overview", "users", "moderation/reports", "audit", "market/summary", "channels", "conversations", "analytics", "feedback", "scheduled-announcements", "health", "polls", "admins", "me", "automation"]);
 
 export async function getAdminData<T>(endpoint: string, query?: URLSearchParams): Promise<T | null> {
   const session = await auth();
