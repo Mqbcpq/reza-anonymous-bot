@@ -268,6 +268,88 @@ class Database:
             "reply_notifications": bool(row["reply_notifications"]),
         }
 
+    async def set_reply_notifications(self, user_id: int, enabled: bool) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO user_preferences(user_id,reply_notifications,updated_at)
+               VALUES($1,$2,now())
+               ON CONFLICT(user_id) DO UPDATE
+               SET reply_notifications=EXCLUDED.reply_notifications,updated_at=now()""",
+            user_id, enabled,
+        )
+
+    async def add_notification(
+        self, user_id: int, notification_type: str, payload: dict, idempotency_key: str,
+    ) -> None:
+        import json
+        await self.require_pool().execute(
+            """INSERT INTO notification_outbox
+               (user_id,notification_type,payload,idempotency_key,status)
+               VALUES($1,$2,$3::jsonb,$4,'sent')
+               ON CONFLICT(idempotency_key) DO NOTHING""",
+            user_id, notification_type[:40], json.dumps(payload), idempotency_key[:120],
+        )
+
+    async def user_notifications(self, user_id: int, limit: int = 20) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,notification_type,payload,status,created_at,read_at
+               FROM notification_outbox WHERE user_id=$1
+               ORDER BY created_at DESC LIMIT $2""",
+            user_id, limit,
+        )
+        return [{"id": int(r["id"]), "type": r["notification_type"], "payload": r["payload"],
+                 "status": r["status"], "created_at": r["created_at"].isoformat(),
+                 "read": r["read_at"] is not None} for r in rows]
+
+    async def mark_notifications_read(self, user_id: int) -> int:
+        result = await self.require_pool().execute(
+            "UPDATE notification_outbox SET read_at=now() WHERE user_id=$1 AND read_at IS NULL",
+            user_id,
+        )
+        return int(result.split()[-1])
+
+    async def record_referral(self, referrer_id: int, referred_id: int, source_code: str) -> bool:
+        if referrer_id == referred_id or referrer_id <= 0 or referred_id <= 0:
+            return False
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO referrals(referrer_user_id,referred_user_id,source_code)
+               VALUES($1,$2,$3) ON CONFLICT(referred_user_id) DO NOTHING
+               RETURNING id""",
+            referrer_id, referred_id, source_code[:32],
+        )
+        return row is not None
+
+    async def referral_count(self, user_id: int) -> int:
+        value = await self.require_pool().fetchval(
+            "SELECT count(*) FROM referrals WHERE referrer_user_id=$1",
+            user_id,
+        )
+        return int(value or 0)
+
+    async def add_admin_notification(self, admin_id: int, notification_type: str, summary: str) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO admin_notifications(admin_user_id,notification_type,summary)
+               SELECT telegram_user_id,$2,$3 FROM admin_accounts
+               WHERE telegram_user_id=$1 AND active=TRUE""",
+            admin_id, notification_type[:40], summary[:240],
+        )
+
+    async def list_admin_notifications(self, admin_id: int, limit: int = 20) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,notification_type,summary,created_at,read_at
+               FROM admin_notifications WHERE admin_user_id=$1
+               ORDER BY created_at DESC LIMIT $2""",
+            admin_id, limit,
+        )
+        return [{"id": int(r["id"]), "type": r["notification_type"], "summary": r["summary"],
+                 "created_at": r["created_at"].isoformat(), "read": r["read_at"] is not None} for r in rows]
+
+    async def mark_admin_notifications_read(self, admin_id: int) -> int:
+        result = await self.require_pool().execute(
+            "UPDATE admin_notifications SET read_at=now() WHERE admin_user_id=$1 AND read_at IS NULL",
+            admin_id,
+        )
+        return int(result.split()[-1])
+
     async def set_user_language(self, user_id: int, language: str) -> None:
         if language not in {"fa", "en"}:
             raise ValueError("Unsupported language")
