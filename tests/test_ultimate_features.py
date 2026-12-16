@@ -142,3 +142,13 @@ def test_queued_deliveries_recheck_opt_out_before_sending():
     assert "CHECK (status IN ('queued','sent','failed','skipped'))" in migration
     assert worker.count("SELECT announcement_opt_out FROM user_preferences WHERE user_id=$1") >= 2
     assert "user_opted_out" in worker
+
+
+def test_anti_spam_rate_limit_is_configurable_and_bounded():
+    migration = Path("migrations/013_rate_limit_settings.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "rate_limit_per_hour" in migration
+    assert "get_rate_limit" in db and "set_rate_limit" in db
+    assert "max(1, min(500, int(value)))" in db
+    assert 'Command("rate_limit")' in bot
