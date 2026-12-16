@@ -16,6 +16,8 @@ async def migrate(apply: bool) -> None:
     settings = Settings()
     database_url = settings.database_url.get_secret_value()
     host = urlsplit(database_url).hostname
+    if host and "-pooler" in host:
+        raise RuntimeError("Migrations require the direct, unpooled Neon DATABASE_URL.")
     ssl = None if host in {"localhost", "127.0.0.1"} else "require"
     pool = await asyncpg.create_pool(
         database_url,
