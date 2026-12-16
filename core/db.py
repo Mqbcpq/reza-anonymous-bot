@@ -321,6 +321,24 @@ class Database:
                 )
                 return str(row["public_ref"])
 
+    async def mark_conversation_replied(self, sender_id: int, recipient_id: int, admin_id: int) -> None:
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """UPDATE conversations SET status='pending', updated_at=now()
+                       WHERE sender_user_id=$1 AND recipient_user_id=$2
+                         AND status IN ('open','pending')
+                       RETURNING id""",
+                    sender_id, recipient_id,
+                )
+                if row is not None:
+                    await conn.execute(
+                        """INSERT INTO conversation_events
+                           (conversation_id,event_type,actor_user_id)
+                           VALUES($1,'admin_replied',$2)""",
+                        row["id"], admin_id,
+                    )
+
     async def user_latest_conversation(self, user_id: int) -> dict | None:
         row = await self.require_pool().fetchrow(
             """SELECT public_ref,status,category,priority,message_count,created_at,updated_at
