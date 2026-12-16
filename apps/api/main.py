@@ -102,7 +102,7 @@ async def market_summary() -> dict:
 
 @app.get("/admin/me")
 async def admin_me(admin: Annotated[dict, Depends(require_dashboard_admin)]) -> dict:
-    return {"email": admin["email"], "role": admin["role"], "telegram_user_id": admin["telegram_user_id"]}
+    return {"email": admin["email"], "role": admin["role"], "telegram_user_id": admin["telegram_user_id"], "staging_mode": settings.staging_mode}
 
 
 @app.get("/admin/overview", dependencies=[Depends(require_dashboard_admin)])
