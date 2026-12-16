@@ -11,6 +11,23 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message
 log = logging.getLogger("reza.broadcast")
 
 
+async def notify_admins(pool: asyncpg.Pool, bot: Bot, event_type: str, summary: str) -> None:
+    admins = await pool.fetch(
+        "SELECT telegram_user_id FROM admin_accounts WHERE active=TRUE"
+    )
+    for admin in admins:
+        admin_id = int(admin["telegram_user_id"])
+        await pool.execute(
+            """INSERT INTO admin_notifications(admin_user_id,notification_type,summary)
+               VALUES($1,$2,$3)""",
+            admin_id, event_type[:40], summary[:240],
+        )
+        try:
+            await bot.send_message(admin_id, "⚠️ " + summary[:200])
+        except Exception as exc:
+            log.warning("admin_alert_delivery_failed error_type=%s", type(exc).__name__)
+
+
 async def claim_one(pool: asyncpg.Pool):
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -95,6 +112,10 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
                    WHERE id=$1""",
                 row["id"], code,
             )
+            attempts = await pool.fetchval("SELECT attempts FROM broadcast_deliveries WHERE id=$1", row["id"])
+            if int(attempts or 0) >= 5:
+                await notify_admins(pool, bot, "broadcast_delivery_failed",
+                                    "ارسال یک اطلاعیه پس از چند تلاش ناموفق شد.")
             log.warning("broadcast_delivery_failed error_type=%s", code)
         await asyncio.sleep(1.1)
     return True
@@ -226,6 +247,10 @@ async def deliver_poll_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 10)
                    last_error_code=$2,updated_at=now() WHERE id=$1""",
                 row["id"], code,
             )
+            attempts = await pool.fetchval("SELECT attempts FROM poll_deliveries WHERE id=$1", row["id"])
+            if int(attempts or 0) >= 5:
+                await notify_admins(pool, bot, "poll_delivery_failed",
+                                    "ارسال یک نظرسنجی پس از چند تلاش ناموفق شد.")
             log.warning("poll_delivery_failed error_type=%s", code)
         await asyncio.sleep(1.1)
     return True
