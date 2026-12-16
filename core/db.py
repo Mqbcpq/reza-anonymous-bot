@@ -254,6 +254,29 @@ class Database:
             for r in rows
         ]
 
+    async def get_user_preferences(self, user_id: int) -> dict:
+        row = await self.require_pool().fetchrow(
+            """SELECT language, announcement_opt_out, reply_notifications
+               FROM user_preferences WHERE user_id=$1""",
+            user_id,
+        )
+        if row is None:
+            return {"language": "fa", "announcement_opt_out": False, "reply_notifications": True}
+        return {
+            "language": row["language"],
+            "announcement_opt_out": bool(row["announcement_opt_out"]),
+            "reply_notifications": bool(row["reply_notifications"]),
+        }
+
+    async def set_announcement_opt_out(self, user_id: int, opted_out: bool) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO user_preferences(user_id, announcement_opt_out, updated_at)
+               VALUES($1,$2,now())
+               ON CONFLICT(user_id) DO UPDATE
+               SET announcement_opt_out=EXCLUDED.announcement_opt_out, updated_at=now()""",
+            user_id, opted_out,
+        )
+
     async def record_inbound_conversation_message(
         self, sender_id: int, recipient_id: int, route_message_id: int, message_type: str
     ) -> str:
