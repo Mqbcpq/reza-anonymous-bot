@@ -16,14 +16,20 @@ def test_all_migrations_and_ultimate_database_workflows():
         support_admin_id = 2000000004
         try:
             versions = await db.require_pool().fetch("SELECT version FROM schema_migrations ORDER BY version")
-            assert len(versions) == 16
+            assert len(versions) == 17
 
             await db.ensure_owner_admin(owner_id, settings.admin_email)
             assert await db.admin_role(owner_id) == "owner"
+            initial_notice_version = await db.current_identity_notice_version()
+            assert initial_notice_version >= 3
             await db.ensure_user(sender_id)
             await db.ensure_user(invitee_id)
             assert await db.add_admin(support_admin_id, "support_agent", owner_id)
             assert await db.admin_role(support_admin_id) == "support_agent"
+            assert await db.current_identity_notice_version() == initial_notice_version + 1
+            assert await db.identity_notice_seen(sender_id) is False
+            await db.add_audit(sender_id, f"identity_notice_v{await db.current_identity_notice_version()}_seen")
+            assert await db.identity_notice_seen(sender_id) is True
             assert await db.set_admin_email(support_admin_id, "support@example.invalid")
             mapped = await db.dashboard_admin_by_email("support@example.invalid")
             assert mapped and mapped["role"] == "support_agent"
@@ -51,6 +57,7 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert await db.assign_conversation(ticket, support_admin_id, owner_id)
             assert (await db.dashboard_conversations())[0]["assigned_admin_id"] == support_admin_id
             assert await db.remove_admin(support_admin_id)
+            assert await db.identity_notice_seen(sender_id) is False
             assert (await db.dashboard_conversations())[0]["assigned_admin_id"] is None
             rule_id = await db.add_automation_rule(owner_id, "set_priority", "urgent", "voice")
             assert rule_id > 0
