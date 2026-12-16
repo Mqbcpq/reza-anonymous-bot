@@ -581,12 +581,13 @@ class Database:
                 )
                 if conversation_id is None:
                     return 0
-                received_count = await conn.fetchval(
-                    """SELECT count(*) FROM conversation_events
-                       WHERE conversation_id=$1 AND event_type='message_received'""",
+                claimed = await conn.fetchrow(
+                    """UPDATE conversations SET automation_triggered_at=now()
+                       WHERE id=$1 AND automation_triggered_at IS NULL
+                       RETURNING id""",
                     conversation_id,
                 )
-                if int(received_count or 0) != 1:
+                if claimed is None:
                     return 0
                 for rule in rules:
                     if rule["action_type"] == "set_priority":
