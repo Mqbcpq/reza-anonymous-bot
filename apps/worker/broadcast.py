@@ -273,6 +273,7 @@ async def run() -> None:
                 now = asyncio.get_running_loop().time()
                 if now - last_cleanup >= 60:
                     await pool.execute("DELETE FROM reply_routes_v3 WHERE expires_at <= now()")
+                    await pool.execute("DELETE FROM reply_routes_v2 WHERE expires_at <= now()")
                     await pool.execute("DELETE FROM pending_recipients WHERE expires_at <= now()")
                     last_cleanup = now
                 if now - last_schedule_dispatch >= 15:
