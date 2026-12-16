@@ -178,3 +178,16 @@ def test_staging_mode_blocks_live_delivery_paths():
     assert "ارسال عمومی در حالت آزمایشی غیرفعال است" in bot
     assert "if settings.staging_mode:" in worker
     assert '"staging_mode": settings.staging_mode' in api
+
+
+def test_ticket_assignment_and_search_are_role_protected():
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    page = Path("dashboard/src/app/page.tsx").read_text(encoding="utf-8")
+    actions = Path("dashboard/src/server/actions.ts").read_text(encoding="utf-8")
+    assert '"/admin/conversations/{public_ref}/assign"' in api
+    assert "require_dashboard_supervisor" in api
+    assert "assign_conversation" in db
+    assert "assigned_admin_id" in db
+    assert "assignConversation" in page
+    assert "Conversation assignment failed" in actions
