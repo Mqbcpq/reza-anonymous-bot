@@ -164,10 +164,26 @@ All changes are developed on `ultimate-edition`, not directly on `main`. Each ph
 
 The bot is not anonymous: it discloses the sender's public Telegram identity to the owner before forwarding. Keep that disclosure accurate in every language and onboarding path. Never add covert tracking, hidden identity disclosure, or undisclosed content retention.
 
-## Status
+## Status (updated 2026-12-16)
 
-- [x] Repository audited at baseline SHA.
-- [x] Feature scope consolidated.
-- [x] Dedicated `ultimate-edition` branch created.
-- [ ] Phase 0 regression baseline and staging.
-- [ ] Phases 1–7 implementation and verification.
+### Implemented in `ultimate-edition`
+- [x] Additive migrations 006–017 and transactional/checksummed migration runner; CI applies the complete schema to a disposable PostgreSQL service.
+- [x] Conversation/ticket metadata, assignment, priority/category, reply routing, saved replies, feedback, polls, referrals, notifications and data export/erasure paths.
+- [x] Admin roles and API-side role checks, OAuth email allowlist mapping, conversation filters and CSV export.
+- [x] Scheduled announcements, poll delivery queue, opt-out recheck at send time, unanswered-ticket reminders and bounded rate limiting.
+- [x] Allowlisted metadata-only automation with transactional idempotency.
+- [x] Encrypted backup workflow with disposable restore verification logic; activation still requires repository secrets.
+- [x] CI and Dashboard CI pass on commit `05081658`; unsubscribe compatibility fix is committed after that verification and its new CI run is pending.
+
+### Remaining before production
+- [ ] Verify the latest CI run after the unsubscribe compatibility change.
+- [ ] Add Telegram Bot API integration tests for supported message types, albums, failure/retry behavior and admin reply routing.
+- [ ] Complete end-to-end English localization; current language selection is partial and some responses remain Persian.
+- [ ] Complete staging with a separate database branch and test bot token; no staging or production deployment has been performed.
+- [ ] Configure backup secrets in GitHub repository settings and run a real encrypted backup/restore rehearsal. Do not put secrets in source control or chat.
+- [ ] Verify Neon production backup/PITR retention, restore point and operational RPO/RTO.
+- [ ] Deploy API/dashboard/worker with HTTPS, verified OAuth/MFA, restricted network access and production smoke tests.
+- [ ] Run load, dependency, security and privacy reviews; perform rollback rehearsal.
+- [ ] Release from the draft PR only after the above checks and explicit release approval.
+
+The free GitHub Actions runtime is best-effort and only runs from the configured `main` branch schedule. It is not a 24/7 service. The draft PR has not been merged, and no production database migration or deployment has been performed.
