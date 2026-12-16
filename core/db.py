@@ -338,6 +338,26 @@ class Database:
             "updated_at": row["updated_at"].isoformat(),
         }
 
+    async def update_conversation(
+        self, public_ref: str, status: str | None = None,
+        priority: str | None = None, category: str | None = None,
+    ) -> bool:
+        row = await self.require_pool().fetchrow(
+            """UPDATE conversations
+               SET status=COALESCE($2,status),
+                   priority=COALESCE($3,priority),
+                   category=COALESCE($4,category),
+                   updated_at=now(),
+                   resolved_at=CASE
+                     WHEN COALESCE($2,status) IN ('resolved','closed') THEN COALESCE(resolved_at,now())
+                     ELSE NULL
+                   END
+               WHERE public_ref=$1
+               RETURNING id""",
+            public_ref, status, priority, category,
+        )
+        return row is not None
+
     async def dashboard_conversations(self, limit: int = 50, status: str | None = None) -> list[dict]:
         rows = await self.require_pool().fetch(
             """SELECT public_ref,sender_user_id,status,category,priority,message_count,
