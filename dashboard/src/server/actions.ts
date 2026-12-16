@@ -19,7 +19,7 @@ export async function updateReportStatus(formData: FormData): Promise<void> {
   const response = await fetch(new URL(`/admin/moderation/reports/${rawId}/status`, base), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${token}`,\n      "X-Admin-Email": session.user.email ?? "",
       "Content-Type": "application/json",
       Accept: "application/json"
     },
@@ -44,7 +44,7 @@ export async function blockReportedSender(formData: FormData): Promise<void> {
 
   const response = await fetch(new URL(`/admin/moderation/reports/${rawId}/block-sender`, base), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${token}`,\n      "X-Admin-Email": session.user.email ?? "", Accept: "application/json" },
     cache: "no-store",
     signal: AbortSignal.timeout(8000)
   });
@@ -68,7 +68,7 @@ export async function setUserBlocked(formData: FormData): Promise<void> {
   const endpoint = rawBlocked === "true" ? "block" : "unblock";
   const response = await fetch(new URL(`/admin/users/${rawId}/${endpoint}`, base), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${token}`,\n      "X-Admin-Email": session.user.email ?? "", Accept: "application/json" },
     cache: "no-store",
     signal: AbortSignal.timeout(8000)
   });
@@ -92,7 +92,7 @@ export async function setChannelEnabled(formData: FormData): Promise<void> {
   const response = await fetch(new URL(`/admin/channels/${rawId}/status`, base), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${token}`,\n      "X-Admin-Email": session.user.email ?? "",
       "Content-Type": "application/json",
       Accept: "application/json"
     },
