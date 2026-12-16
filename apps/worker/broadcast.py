@@ -163,6 +163,43 @@ async def sync_scheduled_announcements(pool: asyncpg.Pool) -> None:
     )
 
 
+async def send_unanswered_reminders(pool: asyncpg.Pool, bot: Bot, limit: int = 20) -> int:
+    rows = await pool.fetch(
+        """SELECT id,public_ref FROM conversations
+           WHERE status='open' AND last_message_at <= now()-interval '24 hours'
+             AND (last_reminder_at IS NULL OR last_reminder_at <= now()-interval '24 hours')
+           ORDER BY last_message_at LIMIT $1""",
+        limit,
+    )
+    sent = 0
+    for row in rows:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                claimed = await conn.fetchrow(
+                    """UPDATE conversations SET last_reminder_at=now()
+                       WHERE id=$1 AND status='open'
+                         AND (last_reminder_at IS NULL OR last_reminder_at <= now()-interval '24 hours')
+                       RETURNING id""",
+                    row["id"],
+                )
+                if claimed is None:
+                    continue
+                inserted = await conn.fetchrow(
+                    """INSERT INTO unanswered_reminders(conversation_id)
+                       VALUES($1) ON CONFLICT(conversation_id,reminder_day) DO NOTHING
+                       RETURNING id""",
+                    row["id"],
+                )
+                if inserted is None:
+                    continue
+        await notify_admins(
+            pool, bot, "unanswered_ticket_reminder",
+            f"درخواست پشتیبانی {row['public_ref']} بیش از ۲۴ ساعت بدون پاسخ مانده است.",
+        )
+        sent += 1
+    return sent
+
+
 async def claim_poll_one(pool: asyncpg.Pool):
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -267,6 +304,7 @@ async def run() -> None:
     bot = Bot(settings.bot_token.get_secret_value())
     last_cleanup = 0.0
     last_schedule_dispatch = 0.0
+    last_reminder_dispatch = 0.0
     try:
         while True:
             try:
@@ -287,6 +325,11 @@ async def run() -> None:
                        VALUES('broadcast',now(),'{}'::jsonb)
                        ON CONFLICT(worker_name) DO UPDATE SET last_seen_at=now(),details=EXCLUDED.details"""
                 )
+                if now - last_reminder_dispatch >= 900:
+                    reminders = await send_unanswered_reminders(pool, bot)
+                    if reminders:
+                        log.info("unanswered_ticket_reminders_sent count=%s", reminders)
+                    last_reminder_dispatch = now
                 poll_job = await claim_poll_one(pool)
                 if poll_job:
                     log.info("poll_job_claimed poll_job_id=%s", poll_job)
