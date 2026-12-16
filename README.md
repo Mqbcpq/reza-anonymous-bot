@@ -29,9 +29,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
-- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
+- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users who have not opted out of announcements are recipients.
 - `/help` command with the user-facing command guide.
-- Queue-based announcements to all registered users.
+- Queue-based announcements to all registered users who have not opted out.
 - Broadcast retry tracking and automatic expiry cleanup.
 - Market summary API at `GET /market/summary` and bot command `/price`.
 - Source timestamp checks; stale or invalid market data returns unavailable rather than being presented as live.
@@ -71,7 +71,7 @@ Never commit secrets or send them in chat.
 
 
 ## Admin dashboard
-- Next.js dashboard in `dashboard/` provides server-rendered overview metrics, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
+- Next.js dashboard in `dashboard/` provides server-rendered overview metrics, support conversation queue and status/priority/category controls, user blocking/unblocking, moderation report status updates, audit events, market data, and channel enable/disable controls.
 - Google OAuth is restricted to the exact verified `ADMIN_EMAIL`; the API bearer token is used only on the server and is never exposed to browser code.
 - Configure identity-provider MFA for the allowlisted Google account before enabling access. OAuth alone does not prove MFA was used for a given login.
 - See `dashboard/README.md` for environment variables and setup. Dashboard CI runs a separate Next.js production build.
