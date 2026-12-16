@@ -1,0 +1,79 @@
+name: Encrypted database backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-and-restore-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: restore_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d restore_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Validate backup secrets
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set +x
+          test -n "$BACKUP_DATABASE_URL" || { echo "::error::Set BACKUP_DATABASE_URL to the direct, unpooled Neon connection string."; exit 1; }
+          test -n "$BACKUP_ENCRYPTION_KEY" || { echo "::error::Set BACKUP_ENCRYPTION_KEY to a strong random passphrase."; exit 1; }
+
+      - name: Create encrypted dump
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set +x
+          mkdir -p "$RUNNER_TEMP/db-backup"
+          docker run --rm -e BACKUP_DATABASE_URL -v "$RUNNER_TEMP/db-backup:/backup" postgres:17 \
+            sh -c 'pg_dump "$BACKUP_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/database.dump'
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            --output "$RUNNER_TEMP/db-backup/database.dump.gpg" "$RUNNER_TEMP/db-backup/database.dump"
+          rm -f "$RUNNER_TEMP/db-backup/database.dump"
+          test -s "$RUNNER_TEMP/db-backup/database.dump.gpg"
+
+      - name: Verify encrypted backup can be decrypted and restored
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set +x
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --decrypt "$RUNNER_TEMP/db-backup/database.dump.gpg" \
+            > "$RUNNER_TEMP/db-backup/restore.dump"
+          docker run --rm --network host -v "$RUNNER_TEMP/db-backup:/backup" postgres:17 \
+            pg_restore --no-owner --no-acl --exit-on-error \
+            --dbname=postgresql://postgres:postgres@localhost:5432/restore_test \
+            /backup/restore.dump
+          docker run --rm --network host postgres:17 \
+            psql postgresql://postgres:postgres@localhost:5432/restore_test \
+            -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'"
+
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-neon-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/db-backup/database.dump.gpg
+          if-no-files-found: error
+          retention-days: 35
+
+      - name: Remove temporary backup material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/db-backup"

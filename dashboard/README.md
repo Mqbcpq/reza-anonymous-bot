@@ -8,7 +8,7 @@ Copy `.env.example` to a private `.env.local` and set:
 
 - `AUTH_SECRET`: long random secret (at least 32 random bytes).
 - `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`: OAuth credentials for the dashboard origin.
-- `ADMIN_EMAIL`: the one verified Google account allowed to sign in.
+- `ADMIN_EMAILS`: comma-separated verified Google accounts allowed to sign in. The owner email must also be configured as `ADMIN_EMAIL` on the API service and linked to the owner Telegram ID. Additional dashboard admins need a matching active Telegram admin account, an email assigned by the owner, and inclusion in this allowlist.
 - `DASHBOARD_API_URL`: base URL of the private API origin.
 - `DASHBOARD_API_TOKEN`: same secret configured on the API service.
 

@@ -20,6 +20,7 @@ export async function updateReportStatus(formData: FormData): Promise<void> {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
+      "X-Admin-Email": session.user.email ?? "",
       "Content-Type": "application/json",
       Accept: "application/json"
     },
@@ -44,7 +45,8 @@ export async function blockReportedSender(formData: FormData): Promise<void> {
 
   const response = await fetch(new URL(`/admin/moderation/reports/${rawId}/block-sender`, base), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${token}`,
+      "X-Admin-Email": session.user.email ?? "", Accept: "application/json" },
     cache: "no-store",
     signal: AbortSignal.timeout(8000)
   });
@@ -68,7 +70,8 @@ export async function setUserBlocked(formData: FormData): Promise<void> {
   const endpoint = rawBlocked === "true" ? "block" : "unblock";
   const response = await fetch(new URL(`/admin/users/${rawId}/${endpoint}`, base), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${token}`,
+      "X-Admin-Email": session.user.email ?? "", Accept: "application/json" },
     cache: "no-store",
     signal: AbortSignal.timeout(8000)
   });
@@ -93,6 +96,7 @@ export async function setChannelEnabled(formData: FormData): Promise<void> {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
+      "X-Admin-Email": session.user.email ?? "",
       "Content-Type": "application/json",
       Accept: "application/json"
     },
@@ -101,5 +105,67 @@ export async function setChannelEnabled(formData: FormData): Promise<void> {
     signal: AbortSignal.timeout(8000)
   });
   if (!response.ok) throw new Error(`Channel settings update failed: ${response.status}`);
+  revalidatePath("/");
+}
+
+export async function updateConversation(formData: FormData): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.email) throw new Error("Unauthorized");
+
+  const publicRef = formData.get("publicRef");
+  const status = formData.get("status");
+  const priority = formData.get("priority");
+  const category = formData.get("category");
+  if (typeof publicRef !== "string" || !/^RZ-[A-F0-9]{8}$/.test(publicRef)) throw new Error("Invalid conversation reference");
+  if (status !== "open" && status !== "pending" && status !== "resolved" && status !== "closed") throw new Error("Invalid conversation status");
+  if (priority !== "low" && priority !== "normal" && priority !== "high" && priority !== "urgent") throw new Error("Invalid conversation priority");
+  if (typeof category !== "string" || category.trim().length < 1 || category.trim().length > 40) throw new Error("Invalid conversation category");
+
+  const base = process.env.DASHBOARD_API_URL;
+  const token = process.env.DASHBOARD_API_TOKEN;
+  if (!base || !token) throw new Error("Dashboard API configuration is missing");
+
+  const response = await fetch(new URL("/admin/conversations/" + publicRef + "/update", base), {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "X-Admin-Email": session.user.email ?? "",
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify({ status, priority, category: category.trim() }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error("Conversation update failed: " + response.status);
+  revalidatePath("/");
+}
+
+export async function assignConversation(formData: FormData): Promise<void> {
+  const session = await auth();
+  if (!session?.user?.email) throw new Error("Unauthorized");
+
+  const publicRef = formData.get("publicRef");
+  const adminId = formData.get("adminId");
+  if (typeof publicRef !== "string" || !/^RZ-[A-F0-9]{8}$/.test(publicRef)) throw new Error("Invalid conversation reference");
+  if (typeof adminId !== "string" || !/^\d{1,20}$/.test(adminId) || Number(adminId) < 1) throw new Error("Invalid admin id");
+
+  const base = process.env.DASHBOARD_API_URL;
+  const token = process.env.DASHBOARD_API_TOKEN;
+  if (!base || !token) throw new Error("Dashboard API configuration is missing");
+
+  const response = await fetch(new URL("/admin/conversations/" + publicRef + "/assign", base), {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "X-Admin-Email": session.user.email ?? "",
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify({ admin_id: Number(adminId) }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error("Conversation assignment failed: " + response.status);
   revalidatePath("/");
 }
