@@ -62,12 +62,13 @@ class Database:
         return row is not None
 
     async def check_rate(self, sender_fingerprint: str, limit: int) -> bool:
+        effective_limit = await self.get_rate_limit(limit)
         row = await self.require_pool().fetchrow(
             """SELECT count(*) AS n FROM message_events
                WHERE sender_fingerprint=$1 AND created_at > now() - interval '1 hour'""",
             sender_fingerprint,
         )
-        return int(row["n"]) < limit
+        return int(row["n"]) < effective_limit
 
     async def add_message_event(self, sender_fingerprint: str, recipient_fingerprint: str, route_id: int) -> None:
         await self.require_pool().execute(
@@ -735,6 +736,31 @@ class Database:
         return [{"id": int(r["id"]), "user_id": int(r["user_id"]), "rating": int(r["rating"]),
                  "category": r["category"], "comment": r["comment"], "status": r["status"],
                  "created_at": r["created_at"].isoformat()} for r in rows]
+
+    async def get_rate_limit(self, default: int = 20) -> int:
+        import json
+        value = await self.require_pool().fetchval(
+            "SELECT setting_value FROM bot_settings WHERE setting_key='rate_limit_per_hour'"
+        )
+        if value is None:
+            return default
+        if isinstance(value, str):
+            value = json.loads(value)
+        try:
+            return max(1, min(500, int(value)))
+        except (TypeError, ValueError):
+            return default
+
+    async def set_rate_limit(self, limit: int, actor_id: int) -> None:
+        if not 1 <= limit <= 500:
+            raise ValueError("Rate limit must be between 1 and 500")
+        await self.require_pool().execute(
+            """INSERT INTO bot_settings(setting_key,setting_value,updated_by,updated_at)
+               VALUES('rate_limit_per_hour',to_jsonb($1::int),$2,now())
+               ON CONFLICT(setting_key) DO UPDATE
+               SET setting_value=EXCLUDED.setting_value,updated_by=EXCLUDED.updated_by,updated_at=now()""",
+            limit, actor_id,
+        )
 
     async def maintenance_mode(self) -> bool:
         import json
