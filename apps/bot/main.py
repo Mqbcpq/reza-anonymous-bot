@@ -702,6 +702,7 @@ async def run() -> None:
             await db.clear_pending_recipient(message.from_user.id)
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
+        copied = None
         try:
             copied = await bot.copy_message(
                 chat_id=recipient_id,
@@ -767,10 +768,18 @@ async def run() -> None:
                 except Exception as exc:
                     log.warning("admin_message_delivery_failed admin_id=%s error_type=%s",
                                 extra_admin_id, type(exc).__name__)
-            # Successful delivery stays silent to the sender.
-        except Exception:
-            log.warning("anonymous_delivery_failed")
-            await message.answer("ارسال انجام نشد. کمی بعد دوباره تلاش کن.")
+            await message.answer(
+                f"پیامت با موفقیت به مدیران مجاز ارسال شد. شناسه پیگیری: {ticket_ref}"
+            )
+        except Exception as exc:
+            log.warning("anonymous_delivery_failed error_type=%s", type(exc).__name__)
+            if copied is not None:
+                await message.answer(
+                    "پیام به صاحب ربات رسید، اما ثبت مسیر پاسخ یا شناسه پیگیری با مشکل روبه‌رو شد. "
+                    "لطفاً فعلاً پیام را دوباره ارسال نکن."
+                )
+            else:
+                await message.answer("ارسال انجام نشد. کمی بعد دوباره تلاش کن.")
 
     @dp.channel_post()
     async def channel_post(message: Message) -> None:
