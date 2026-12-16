@@ -60,7 +60,7 @@ async def run() -> None:
         await message.answer(
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
-            "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
+            "/send — آماده‌سازی ارسال پیام به صاحب ربات\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
@@ -279,6 +279,9 @@ async def run() -> None:
                 other_user_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
+            )
+            await db.mark_conversation_replied(
+                other_user_id, message.from_user.id, message.from_user.id
             )
         except Exception:
             log.warning("anonymous_reply_failed")
