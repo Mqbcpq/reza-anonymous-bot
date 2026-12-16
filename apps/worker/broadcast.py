@@ -31,6 +31,8 @@ async def claim_one(pool: asyncpg.Pool):
                 """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
                    SELECT $1, u.user_id
                    FROM app_users u
+                   LEFT JOIN user_preferences p ON p.user_id=u.user_id
+                   WHERE COALESCE(p.announcement_opt_out, FALSE)=FALSE
                    ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
                 job["id"],
             )
