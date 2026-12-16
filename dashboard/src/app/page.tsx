@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
@@ -144,7 +145,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
           <select name="priority" defaultValue={filters.priority ?? ""}><option value="">همه اولویت‌ها</option><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
           <input name="category" defaultValue={filters.category ?? ""} maxLength={40} placeholder="دسته‌بندی"/>
           <button className="small secondary" type="submit">جست‌وجو و فیلتر</button>
-          <a href="/">پاک‌کردن فیلترها</a>
+          <Link href="/">پاک‌کردن فیلترها</Link>
         </form>
         <div className="table-wrap"><table><thead><tr><th>شناسه پیگیری</th><th>کاربر</th><th>تعداد پیام</th><th>وضعیت</th><th>اولویت</th><th>دسته</th><th>آخرین فعالیت</th><th>ذخیره</th></tr></thead>
           <tbody>{conversations.map(item => <tr key={item.public_ref}>
