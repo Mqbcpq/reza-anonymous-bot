@@ -301,30 +301,6 @@ async def run() -> None:
             log.warning("anonymous_reply_failed")
             await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
 
-    @dp.message(F.reply_to_message)
-    async def reply_to_anonymous(message: Message) -> None:
-        # Only the bot owner may reply to an anonymous message to reach its sender.
-        if message.from_user.id != settings.admin_id:
-            raise SkipHandler
-        route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
-        if not route:
-            raise SkipHandler
-        try:
-            other_user_id = cipher.decrypt_user_id(route)
-            copied = await bot.copy_message(
-                chat_id=other_user_id,
-                from_chat_id=message.chat.id,
-                message_id=message.message_id,
-            )
-            await db.save_route(
-                other_user_id, copied.message_id,
-                cipher.encrypt_user_id(message.from_user.id),
-                settings.reply_route_ttl_days,
-            )
-            await message.reply("پاسخ ناشناس ارسال شد.")
-        except Exception:
-            log.warning("anonymous_reply_failed")
-            await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
 
     @dp.message(F.chat.type == "private")
     async def anonymous_message(message: Message) -> None:
