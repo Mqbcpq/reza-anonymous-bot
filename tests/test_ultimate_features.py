@@ -160,3 +160,10 @@ def test_rate_limit_counts_failed_attempts_and_erasure_cleans_them():
     assert "CREATE TABLE IF NOT EXISTS rate_limit_events" in migration
     assert "INSERT INTO rate_limit_events(sender_fingerprint)" in db
     assert "DELETE FROM rate_limit_events WHERE sender_fingerprint=$1" in db
+
+
+def test_worker_applies_documented_metadata_retention_windows():
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    for interval in ("7 days", "90 days", "180 days", "365 days"):
+        assert interval in worker
+    assert "last_retention_cleanup" in worker
