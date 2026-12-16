@@ -830,12 +830,45 @@ class Database:
                WHERE referrer_user_id=$1 ORDER BY created_at""",
             user_id,
         )
+        referred_by = await pool.fetchrow(
+            "SELECT source_code,created_at FROM referrals WHERE referred_user_id=$1",
+            user_id,
+        )
+        consents = await pool.fetch(
+            "SELECT consent_type,enabled,updated_at FROM consent_records WHERE user_id=$1",
+            user_id,
+        )
+        reports = await pool.fetch(
+            "SELECT id,status,created_at FROM moderation_reports WHERE reporter_user_id=$1 ORDER BY created_at",
+            user_id,
+        )
+        audit = await pool.fetch(
+            "SELECT event_type,created_at FROM audit_events WHERE actor_user_id=$1 ORDER BY created_at",
+            user_id,
+        )
+        price_alerts = await pool.fetch(
+            "SELECT symbol,target_price,direction,enabled,created_at FROM price_alerts WHERE user_id=$1 ORDER BY created_at",
+            user_id,
+        )
         notifications = await self.user_notifications(user_id, 100)
+        blocked = await pool.fetchval("SELECT EXISTS(SELECT 1 FROM user_blocks WHERE user_id=$1)", user_id)
         return {
             "user_id": user_id,
             "account": {"created_at": user["created_at"].isoformat(),
-                        "last_seen_at": user["last_seen_at"].isoformat()},
+                        "last_seen_at": user["last_seen_at"].isoformat(),
+                        "blocked": bool(blocked)},
             "preferences": prefs,
+            "consents": [{"type": r["consent_type"], "enabled": bool(r["enabled"]),
+                          "updated_at": r["updated_at"].isoformat()} for r in consents],
+            "reports_submitted": [{"id": int(r["id"]), "status": r["status"],
+                                   "created_at": r["created_at"].isoformat()} for r in reports],
+            "audit_events": [{"event_type": r["event_type"], "created_at": r["created_at"].isoformat()}
+                             for r in audit],
+            "price_alerts": [{"symbol": r["symbol"], "target_price": str(r["target_price"]),
+                              "direction": r["direction"], "enabled": bool(r["enabled"]),
+                              "created_at": r["created_at"].isoformat()} for r in price_alerts],
+            "referred_by": ({"source_code": referred_by["source_code"],
+                             "created_at": referred_by["created_at"].isoformat()} if referred_by else None),
             "conversations": [{"ticket": r["public_ref"], "status": r["status"],
                                "category": r["category"], "priority": r["priority"],
                                "message_count": int(r["message_count"]),
