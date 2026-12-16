@@ -76,7 +76,10 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert await db.require_pool().fetchval(
                 "SELECT count(*) FROM worker_heartbeats WHERE worker_name='integration-test'"
             ) == 1
-            assert await db.get_rate_limit() == 20\n            await db.set_rate_limit(33, owner_id)\n            assert await db.get_rate_limit() == 33\n            await db.set_maintenance_mode(True, owner_id)
+            assert await db.get_rate_limit() == 20
+            await db.set_rate_limit(33, owner_id)
+            assert await db.get_rate_limit() == 33
+            await db.set_maintenance_mode(True, owner_id)
             assert await db.maintenance_mode() is True
             await db.set_maintenance_mode(False, owner_id)
             assert await db.maintenance_mode() is False
