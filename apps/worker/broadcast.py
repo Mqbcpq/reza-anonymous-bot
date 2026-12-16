@@ -325,6 +325,7 @@ async def run() -> None:
     )
     bot = Bot(settings.bot_token.get_secret_value())
     last_cleanup = 0.0
+    last_retention_cleanup = 0.0
     last_schedule_dispatch = 0.0
     last_reminder_dispatch = 0.0
     try:
@@ -336,6 +337,20 @@ async def run() -> None:
                     await pool.execute("DELETE FROM reply_routes_v2 WHERE expires_at <= now()")
                     await pool.execute("DELETE FROM pending_recipients WHERE expires_at <= now()")
                     last_cleanup = now
+                if now - last_retention_cleanup >= 3600:
+                    await pool.execute("DELETE FROM rate_limit_events WHERE created_at < now()-interval '7 days'")
+                    await pool.execute("DELETE FROM message_events WHERE created_at < now()-interval '90 days'")
+                    await pool.execute("DELETE FROM notification_outbox WHERE created_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM admin_notifications WHERE created_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM unanswered_reminders WHERE sent_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM conversation_events WHERE created_at < now()-interval '365 days'")
+                    await pool.execute("DELETE FROM user_feedback WHERE created_at < now()-interval '365 days'")
+                    await pool.execute("DELETE FROM referrals WHERE created_at < now()-interval '365 days'")
+                    await pool.execute("DELETE FROM audit_events WHERE created_at < now()-interval '365 days'")
+                    await pool.execute("DELETE FROM broadcast_deliveries WHERE updated_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM poll_deliveries WHERE updated_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM scheduled_announcements WHERE status IN ('sent','failed','cancelled') AND created_at < now()-interval '180 days'")
+                    last_retention_cleanup = now
                 if now - last_schedule_dispatch >= 15:
                     due = await dispatch_due_announcements(pool)
                     await sync_scheduled_announcements(pool)
