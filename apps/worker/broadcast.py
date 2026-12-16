@@ -332,6 +332,14 @@ async def run() -> None:
         while True:
             try:
                 now = asyncio.get_running_loop().time()
+                if settings.staging_mode:
+                    await pool.execute(
+                        """INSERT INTO worker_heartbeats(worker_name,last_seen_at,details)
+                           VALUES('broadcast',now(),'{"staging_mode":true}'::jsonb)
+                           ON CONFLICT(worker_name) DO UPDATE SET last_seen_at=now(),details=EXCLUDED.details"""
+                    )
+                    await asyncio.sleep(5)
+                    continue
                 if now - last_cleanup >= 60:
                     await pool.execute("DELETE FROM reply_routes_v3 WHERE expires_at <= now()")
                     await pool.execute("DELETE FROM reply_routes_v2 WHERE expires_at <= now()")
