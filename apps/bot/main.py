@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -22,6 +23,7 @@ async def run() -> None:
         raise RuntimeError("BOT_TOKEN is required to run the Telegram bot")
     db = Database(settings)
     await db.connect()
+    await db.ensure_owner_admin(settings.admin_id)
     cipher = RouteCipher(settings)
     market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
@@ -67,6 +69,11 @@ async def run() -> None:
             "/ticket — پیگیری آخرین درخواست\n"
             "/preferences — تنظیمات اعلان‌ها\n"
             "/announcements on|off — روشن/خاموش کردن اطلاعیه‌ها\n"
+            "/saved — مدیریت پاسخ‌های آماده مدیر\n"
+            "/schedule — زمان‌بندی اطلاعیه با Reply و زمان ISO\n"
+            "/feedback 1..5 — ثبت بازخورد\n"
+            "/language fa|en — انتخاب زبان\n"
+            "/stop — لغو ارسال پیام\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
@@ -117,6 +124,140 @@ async def run() -> None:
             f"وضعیت: {status_labels.get(item['status'], item['status'])}\n"
             f"تعداد پیام‌های ثبت‌شده: {item['message_count']}"
         )
+
+    @dp.message(Command("stop"))
+    async def stop_sending(message: Message) -> None:
+        await db.clear_pending_recipient(message.from_user.id)
+        await message.answer("فرآیند ارسال لغو شد. هر زمان خواستی دوباره /send را بفرست.")
+
+    @dp.message(Command("language"))
+    async def set_language(message: Message) -> None:
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice not in {"fa", "en"}:
+            await message.answer("روش استفاده: /language fa یا /language en")
+            return
+        await db.ensure_user(message.from_user.id)
+        await db.set_user_language(message.from_user.id, choice)
+        await message.answer("زبان فارسی ذخیره شد." if choice == "fa" else "English preference saved. Some bot messages are still Persian during rollout.")
+
+    @dp.message(Command("feedback"))
+    async def feedback(message: Message) -> None:
+        parts = (message.text or "").partition(" ")[2].strip().split(maxsplit=1)
+        if not parts or not parts[0].isdigit() or not 1 <= int(parts[0]) <= 5:
+            await message.answer("روش استفاده: /feedback 5 تجربه‌ات عالی بود")
+            return
+        await db.ensure_user(message.from_user.id)
+        feedback_id = await db.add_feedback(
+            message.from_user.id, int(parts[0]), parts[1] if len(parts) > 1 else ""
+        )
+        await message.answer(
+            f"بازخوردت با شناسه {feedback_id} ثبت شد. امتیاز و متنی که خودت فرستادی برای بهبود خدمات ذخیره می‌شود."
+        )
+
+    @dp.message(Command("saved"))
+    async def saved_replies(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        payload = (message.text or "").partition(" ")[2].strip()
+        if payload == "list" or not payload:
+            items = await db.list_saved_replies(message.from_user.id)
+            if not items:
+                await message.answer("پاسخ آماده‌ای ثبت نشده. نمونه: /saved add thanks | تشکر | ممنون از پیامت.")
+                return
+            await message.answer("\n".join(f"/saved use {x['shortcut']} — {x['title']}" for x in items))
+            return
+        if payload.startswith("add "):
+            parts = payload[4:].split("|", 2)
+            if len(parts) != 3:
+                await message.answer("روش استفاده: /saved add shortcut | title | message")
+                return
+            shortcut, title, body = (x.strip() for x in parts)
+            if not shortcut or len(shortcut) > 32 or not shortcut.replace("_", "").replace("-", "").isalnum():
+                await message.answer("میان‌بر باید حروف/عدد و حداکثر ۳۲ نویسه باشد.")
+                return
+            if not title or len(title) > 80 or not body or len(body) > 3000:
+                await message.answer("عنوان حداکثر ۸۰ و متن پاسخ حداکثر ۳۰۰۰ نویسه باشد.")
+                return
+            await db.save_reply(message.from_user.id, shortcut, title, body)
+            await db.add_audit(message.from_user.id, "saved_reply_created")
+            await message.answer("پاسخ آماده ذخیره شد.")
+            return
+        if payload.startswith("use "):
+            shortcut = payload[4:].strip()
+            item = await db.get_saved_reply(message.from_user.id, shortcut)
+            await message.answer(item["body"] if item else "این پاسخ آماده پیدا نشد.")
+            return
+        if payload.startswith("delete "):
+            shortcut = payload[7:].strip()
+            deleted = await db.delete_saved_reply(message.from_user.id, shortcut)
+            await message.answer("پاسخ آماده حذف شد." if deleted else "پاسخ آماده پیدا نشد.")
+            return
+        await message.answer("دستورها: /saved list، /saved add shortcut | title | body، /saved use shortcut، /saved delete shortcut")
+
+    @dp.message(Command("schedule"))
+    async def schedule_announcement(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        if message.chat.type != "private" or message.reply_to_message is None:
+            await message.answer("روی پیام یا رسانه‌ای که می‌خواهی منتشر شود Reply کن و بنویس:\n/schedule 2026-12-20T18:00:00+03:30")
+            return
+        raw_time = (message.text or "").partition(" ")[2].strip()
+        try:
+            scheduled_at = datetime.fromisoformat(raw_time)
+            if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
+                raise ValueError("timezone required")
+            scheduled_at = scheduled_at.astimezone(timezone.utc)
+            now = datetime.now(timezone.utc)
+            if not now < scheduled_at <= now.replace(year=now.year + 1):
+                raise ValueError("time out of range")
+        except ValueError:
+            await message.answer("زمان باید ISO 8601 همراه منطقه زمانی باشد و حداکثر تا یک سال آینده تنظیم شود.")
+            return
+        schedule_id = await db.enqueue_scheduled_announcement(
+            message.from_user.id, message.chat.id,
+            message.reply_to_message.message_id, scheduled_at,
+        )
+        if schedule_id is None:
+            await message.answer("این پیام قبلاً زمان‌بندی شده است.")
+        else:
+            await db.add_audit(message.from_user.id, "announcement_scheduled")
+            await message.answer(f"اطلاعیه با شناسه {schedule_id} زمان‌بندی شد. زمان ثبت‌شده UTC: {scheduled_at.isoformat()}")
+
+    @dp.message(Command("schedule_list"))
+    async def schedule_list(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        items = await db.list_scheduled_announcements()
+        await message.answer("\n".join(
+            f"#{x['id']} · {x['status']} · {x['scheduled_at']}" for x in items
+        ) or "اطلاعیه زمان‌بندی‌شده‌ای وجود ندارد.")
+
+    @dp.message(Command("schedule_cancel"))
+    async def schedule_cancel(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        raw_id = (message.text or "").partition(" ")[2].strip()
+        if not raw_id.isdigit():
+            await message.answer("روش استفاده: /schedule_cancel 123")
+            return
+        cancelled = await db.cancel_scheduled_announcement(int(raw_id), message.from_user.id)
+        await message.answer("زمان‌بندی لغو شد." if cancelled else "زمان‌بندی پیدا نشد یا قبلاً پردازش شده است.")
+
+    @dp.message(Command("maintenance"))
+    async def maintenance(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice not in {"on", "off", "status"}:
+            await message.answer("روش استفاده: /maintenance on|off|status")
+            return
+        if choice == "status":
+            enabled = await db.maintenance_mode()
+        else:
+            enabled = choice == "on"
+            await db.set_maintenance_mode(enabled, message.from_user.id)
+            await db.add_audit(message.from_user.id, "maintenance_enabled" if enabled else "maintenance_disabled")
+        await message.answer("حالت تعمیرات فعال است." if enabled else "حالت تعمیرات غیرفعال است.")
 
     @dp.message(Command("unsubscribe"))
     async def obsolete_unsubscribe(message: Message) -> None:
@@ -294,6 +435,9 @@ async def run() -> None:
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
+            return
+        if await db.maintenance_mode():
+            await message.answer("ربات موقتاً در حالت تعمیرات است؛ بعداً دوباره تلاش کن.")
             return
         # Existing users must see the identity disclosure once before any message is forwarded.
         if not await db.identity_notice_seen(message.from_user.id):
