@@ -57,7 +57,7 @@ async def run() -> None:
             return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer(
-            "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
+            "حالا پیام یا رسانه‌ات را بفرست؛ صاحب ربات و مدیران مجاز آن را دریافت می‌کنند. "
             "برای لغو، /stop را بفرست."
         )
 
@@ -65,7 +65,7 @@ async def run() -> None:
     async def help_command(message: Message) -> None:
         await message.answer(
             "راهنمای ربات\n"
-            "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
+            "/myid — دریافت لینک عمومی ربات برای ارسال پیام\n"
             "/send — آماده‌سازی ارسال پیام به صاحب ربات\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
@@ -91,7 +91,7 @@ async def run() -> None:
             "/notifications — مرکز اعلان‌ها\n"
             "/stop — لغو ارسال پیام\n"
             "/price — مشاهده نرخ‌های بازار\n"
-            "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
+            "پیام‌ها همراه اطلاعات عمومی حساب فرستنده برای صاحب ربات و مدیران مجاز ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
 
     @dp.message(Command("myid"))
@@ -590,7 +590,7 @@ async def run() -> None:
     @dp.message(Command("privacy"))
     async def privacy(message: Message) -> None:
         await message.answer(
-            "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری در صورت وجود، "
+            "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات و مدیران پشتیبانی مجاز نام نمایشی، نام کاربری در صورت وجود، "
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ فقط فراداده‌ای مانند نوع پیام، زمان، "
             "وضعیت و شناسه پیگیری مکالمه نگهداری می‌شود. شناسه لازم برای پاسخ به‌صورت "
@@ -612,7 +612,7 @@ async def run() -> None:
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
-        await message.answer("حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند.")
+        await message.answer("حالا پیام یا رسانه‌ات را بفرست؛ صاحب ربات و مدیران مجاز آن را دریافت می‌کنند.")
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
@@ -770,7 +770,7 @@ async def run() -> None:
                 "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای صاحب ربات "
                 "و مدیران پشتیبانی مجاز ارسال می‌شود. شماره تلفن و ایمیل خودکار دریافت نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
-            await db.add_audit(message.from_user.id, "identity_notice_v2_seen")
+            await db.add_audit(message.from_user.id, f"identity_notice_v{await db.current_identity_notice_version()}_seen")
             return
         recipient_id = settings.admin_id
         if await db.is_blocked(recipient_id):
