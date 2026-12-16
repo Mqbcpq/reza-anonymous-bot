@@ -42,7 +42,8 @@ async def main() -> None:
     ]
     try:
         log.info("github_runner_started")
-        await asyncio.sleep(5 * 60 * 60 + 55 * 60)
+        # Leave a ten-minute shutdown margin before the GitHub job timeout.
+        await asyncio.sleep(5 * 60 * 60 + 45 * 60)
     finally:
         log.info("github_runner_stopping")
         for task in tasks:
