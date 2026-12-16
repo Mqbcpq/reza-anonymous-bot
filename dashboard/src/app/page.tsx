@@ -15,6 +15,7 @@ type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: bo
 type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
 type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
 type AdminAccount = { telegram_user_id: number; email: string | null; role: string; active: boolean; created_by: number | null; created_at: string };
+type AutomationRule = { id: number; trigger_type: string; message_type: string | null; action_type: string; action_value: string; enabled: boolean; created_by: number; created_at: string };
 type CurrentAdmin = { email: string; role: string; telegram_user_id: number; staging_mode: boolean };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
@@ -38,6 +39,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
   let scheduled: Scheduled[] = [];
   let polls: Poll[] = [];
   let admins: AdminAccount[] = [];
+  let automationRules: AutomationRule[] = [];
   let currentAdmin: CurrentAdmin | null = null;
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
@@ -74,13 +76,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
   }
 
   try {
-    const [feedbackData, analyticsData, healthData, scheduleData, pollData, adminData] = await Promise.all([
+    const [feedbackData, analyticsData, healthData, scheduleData, pollData, adminData, automationData] = await Promise.all([
       getAdminData<{ items: Feedback[] }>("feedback"),
       getAdminData<Analytics>("analytics"),
       getAdminData<WorkerHealth>("health"),
       getAdminData<{ items: Scheduled[] }>("scheduled-announcements"),
       getAdminData<{ items: Poll[] }>("polls"),
-      getAdminData<{ items: AdminAccount[] }>("admins")
+      getAdminData<{ items: AdminAccount[] }>("admins"),
+      getAdminData<{ items: AutomationRule[] }>("automation")
     ]);
     feedback = feedbackData?.items ?? [];
     analytics = analyticsData;
@@ -88,6 +91,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
     scheduled = scheduleData?.items ?? [];
     polls = pollData?.items ?? [];
     admins = adminData?.items ?? [];
+    automationRules = automationData?.items ?? [];
   } catch {
     // Operations widgets remain optional until migration 007 is applied.
   }
@@ -203,6 +207,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>سوال</th><th>وضعیت</th><th>تحویل موفق</th><th>ناموفق</th></tr></thead><tbody>
           {polls.map(poll => <tr key={poll.id}><td>{poll.id}</td><td>{poll.question}</td><td>{poll.status}</td><td>{poll.delivered}/{poll.recipients}</td><td>{poll.failed}</td></tr>)}
           {!polls.length && <tr><td colSpan={5}>نظرسنجی‌ای ثبت نشده است.</td></tr>}
+        </tbody></table></div>
+      </section>
+      <section className="panel"><h2>قوانین اتوماسیون</h2>
+        <p className="muted">قوانین فقط بر اساس نوع پیام و فرادادهٔ تیکت اجرا می‌شوند؛ متن و رسانه پیام برای ساخت قانون تحلیل یا ذخیره نمی‌شود.</p>
+        <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>محرک</th><th>نوع پیام</th><th>عملیات</th><th>وضعیت</th></tr></thead><tbody>
+          {automationRules.map(rule => <tr key={rule.id}><td>{rule.id}</td><td>{rule.trigger_type}</td><td>{rule.message_type ?? "همه"}</td><td>{rule.action_type}: {rule.action_value}</td><td>{rule.enabled ? "فعال" : "غیرفعال"}</td></tr>)}
+          {!automationRules.length && <tr><td colSpan={5}>قانونی ثبت نشده است؛ مدیر می‌تواند از /automation استفاده کند.</td></tr>}
         </tbody></table></div>
       </section>
       <section className="panel"><h2>مدیران و سطح دسترسی</h2>
