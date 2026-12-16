@@ -18,15 +18,15 @@ All changes are developed on `ultimate-edition`, not directly on `main`. Each ph
 - Free runtime uses scheduled GitHub Actions windows (up to 355 minutes, every six hours); this is best-effort, not 24/7 or precise scheduling.
 
 ### Gaps and risks to resolve
-- Dashboard currently has a single allowlisted admin identity and a bearer-protected API; role-based multi-admin authorization is not implemented.
+- Telegram RBAC and API-side dashboard RBAC are now implemented for owner, supervisor, support agent and read-only analyst. Additional dashboard identities require both a verified OAuth allowlist entry and an email linked to the Telegram admin record.
 - Dashboard metrics are basic; message content is intentionally not stored, so historical reporting must begin with metadata-only analytics.
 - The current bot's anonymous-message feature is not anonymous: sender identity is disclosed before forwarding. Preserve and make this disclosure even clearer; never silently expose private data.
-- The current broadcast worker sends to every registered user. This behavior must be made explicit in settings and notices; provide user-facing notification preferences and a clear opt-out for future announcements before adding more broadcast features. Do not silently switch existing audience semantics.
+- Broadcasts and polls target registered users who remain opted in. The worker rechecks opt-out immediately before sending, including for already queued deliveries; existing users remain opted in until they explicitly change their preference.
 - Existing `/unsubscribe` handler is a compatibility stub that says the command is inactive. A real preference center must replace this safely.
 - Media forwarding exists through Telegram copy semantics, but end-to-end coverage for photos, video, voice, documents, captions, and unsupported message types is missing.
 - The dashboard and API are not in the free scheduled runtime. Hosting, OAuth/MFA, TLS, API network exposure, and required secrets need an explicit release checklist.
-- Automated backups, tested restore, retention policies, and disaster-recovery objectives are not present.
-- No production test environment or staged deployment process is documented.
+- A weekly encrypted backup workflow and disposable restore verification are implemented, but they are not active until the required GitHub Actions secrets are configured. Neon provider PITR retention and RPO/RTO still require an operator to verify the plan and project settings.
+- A PostgreSQL-backed CI integration environment and migration runner now exist. A dedicated Neon staging branch and staged deployment are still not configured.
 
 ## Product scope
 
@@ -100,9 +100,9 @@ All changes are developed on `ultimate-edition`, not directly on `main`. Each ph
 - Pin current main SHA and preserve it as rollback point.
 - Create a dedicated branch and add this plan.
 - Capture baseline CI, bot command list, API routes, schema and workflow status.
-- Add staging config and deployment/runbook docs; verify migration runner strategy.
+- Add staging config and deployment/runbook docs; verify migration runner strategy. **Implemented:** transactional/checksummed migration runner (dry-run by default), isolated PostgreSQL CI service and backup/restore runbook. Neon staging branch and production release config remain.
 - Add regression tests for existing commands, privacy disclosure, replies, blocking/reporting and broadcast queue.
-**Exit criteria:** baseline tests pass; no existing feature removed; rollback steps documented.
+**Exit criteria:** baseline and PostgreSQL migration/integration tests pass; no existing feature removed; production rollback rehearsal remains.
 
 ### Phase 1 — Data model and conversation core
 - Add stable conversation/ticket IDs, conversation status, category, priority, assignment and timestamps.
