@@ -416,8 +416,8 @@ class Database:
                     )
                 else:
                     await conn.execute(
-                        """UPDATE conversations SET message_count=message_count+1,
-                           last_route_message_id=$2, last_message_at=now(), updated_at=now()
+                        """UPDATE conversations SET message_count=message_count+1,status='open',
+                           last_route_message_id=$2,last_message_at=now(),updated_at=now()
                            WHERE id=$1""",
                         row["id"], route_message_id,
                     )
@@ -433,7 +433,7 @@ class Database:
         async with self.require_pool().acquire() as conn:
             async with conn.transaction():
                 row = await conn.fetchrow(
-                    """UPDATE conversations SET status='pending', updated_at=now()
+                    """UPDATE conversations SET status='pending',last_message_at=now(),updated_at=now()
                        WHERE sender_user_id=$1 AND recipient_user_id=$2
                          AND status IN ('open','pending')
                        RETURNING id""",
