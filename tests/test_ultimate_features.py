@@ -191,3 +191,14 @@ def test_ticket_assignment_and_search_are_role_protected():
     assert "assigned_admin_id" in db
     assert "assignConversation" in page
     assert "Conversation assignment failed" in actions
+
+
+def test_dashboard_ticket_search_and_filters_are_wired_to_api():
+    page = Path("dashboard/src/app/page.tsx").read_text(encoding="utf-8")
+    helper = Path("dashboard/src/server/admin-api.ts").read_text(encoding="utf-8")
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    assert 'name="q"' in page
+    assert 'name="status"' in page
+    assert 'name="priority"' in page
+    assert "query?.forEach" in helper
+    assert "q: str | None" in api
