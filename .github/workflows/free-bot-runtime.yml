@@ -15,6 +15,7 @@ concurrency:
 jobs:
   bot:
     # Public repositories get standard GitHub-hosted runner usage at no charge.
+    # Keep push-triggered runs available for manual recovery.
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
