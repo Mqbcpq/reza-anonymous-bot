@@ -27,6 +27,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
+- `/unsubscribe` remains a working compatibility command that opts the user out of future announcements; `/announcements on` re-enables them.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users who have not opted out of announcements are recipients.
