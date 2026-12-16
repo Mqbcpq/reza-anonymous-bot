@@ -44,7 +44,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
+            "اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود؛ هر زمان بخواهید می‌توانید از تنظیمات خاموششان کنید.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
@@ -65,6 +65,8 @@ async def run() -> None:
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/ticket — پیگیری آخرین درخواست\n"
+            "/preferences — تنظیمات اعلان‌ها\n"
+            "/announcements on|off — روشن/خاموش کردن اطلاعیه‌ها\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
@@ -75,6 +77,29 @@ async def run() -> None:
         await message.answer(
             f"لینک عمومی دریافت پیام برای صاحب ربات:\nhttps://t.me/{me.username}"
         )
+
+    @dp.message(Command("preferences"))
+    async def preferences(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        prefs = await db.get_user_preferences(message.from_user.id)
+        announcements = "خاموش" if prefs["announcement_opt_out"] else "روشن"
+        await message.answer(
+            f"تنظیمات فعلی\nاطلاعیه‌های مدیریتی: {announcements}\n"
+            "برای تغییر: /announcements off یا /announcements on"
+        )
+
+    @dp.message(Command("announcements"))
+    async def set_announcements(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice not in {"on", "off"}:
+            await message.answer("روش استفاده: /announcements on یا /announcements off")
+            return
+        opted_out = choice == "off"
+        await db.set_announcement_opt_out(message.from_user.id, opted_out)
+        await db.add_audit(message.from_user.id, "announcement_opt_out" if opted_out else "announcement_opt_in")
+        state = "خاموش شد؛ اطلاعیه‌های بعدی برایت ارسال نمی‌شوند." if opted_out else "روشن شد؛ اطلاعیه‌های مدیریتی را دریافت می‌کنی."
+        await message.answer(state)
 
     @dp.message(Command("ticket"))
     async def ticket_status(message: Message) -> None:
@@ -126,7 +151,8 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ فقط فراداده‌ای مانند نوع پیام، زمان، "
             "وضعیت و شناسه پیگیری مکالمه نگهداری می‌شود. شناسه لازم برای پاسخ به‌صورت "
-            f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود."
+            f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود. "
+            "دریافت اطلاعیه‌ها اختیاری است و با /announcements off غیرفعال می‌شود."
         )
 
     @dp.message(Command("send"))
