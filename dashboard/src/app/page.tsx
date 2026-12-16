@@ -1,14 +1,14 @@
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
-import { blockReportedSender, setChannelEnabled, setUserBlocked, updateReportStatus, updateConversation } from "../server/actions";
+import { blockReportedSender, setChannelEnabled, setUserBlocked, updateReportStatus, updateConversation, assignConversation } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
 type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
 type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 type Channel = { channel_id: number; enabled: boolean; created_at: string };
-type Conversation = { public_ref: string; sender_user_id: number; status: string; category: string; priority: string; message_count: number; created_at: string; updated_at: string; last_message_at: string };
+type Conversation = { public_ref: string; sender_user_id: number; status: string; category: string; priority: string; assigned_admin_id: number | null; message_count: number; created_at: string; updated_at: string; last_message_at: string };
 type Feedback = { id: number; user_id: number; rating: number; category: string; comment: string | null; status: string; created_at: string };
 type Analytics = { days: number; totals: Record<string, number>; daily: { date: string; conversations: number }[] };
 type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: boolean }[]; queues: Record<string, number> };
@@ -131,14 +131,24 @@ export default async function Home() {
         <div className="table-wrap"><table><thead><tr><th>شناسه پیگیری</th><th>کاربر</th><th>تعداد پیام</th><th>وضعیت</th><th>اولویت</th><th>دسته</th><th>آخرین فعالیت</th><th>ذخیره</th></tr></thead>
           <tbody>{conversations.map(item => <tr key={item.public_ref}>
             <td>{item.public_ref}</td><td>{item.sender_user_id}</td><td>{item.message_count}</td>
-            <td colSpan={5}>{canSupport ? <form action={updateConversation} className="actions">
-              <input type="hidden" name="publicRef" value={item.public_ref}/>
-              <select name="status" defaultValue={item.status}><option value="open">باز</option><option value="pending">در حال پیگیری</option><option value="resolved">حل‌شده</option><option value="closed">بسته</option></select>
-              <select name="priority" defaultValue={item.priority}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
-              <input name="category" defaultValue={item.category} maxLength={40} aria-label="دسته‌بندی"/>
+            <td colSpan={5}>{canSupport ? <div className="actions">
+              <form action={updateConversation} className="actions">
+                <input type="hidden" name="publicRef" value={item.public_ref}/>
+                <select name="status" defaultValue={item.status}><option value="open">باز</option><option value="pending">در حال پیگیری</option><option value="resolved">حل‌شده</option><option value="closed">بسته</option></select>
+                <select name="priority" defaultValue={item.priority}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
+                <input name="category" defaultValue={item.category} maxLength={40} aria-label="دسته‌بندی"/>
+                <button className="small secondary" type="submit">ذخیره</button>
+              </form>
+              {canManageChannels && <form action={assignConversation} className="actions">
+                <input type="hidden" name="publicRef" value={item.public_ref}/>
+                <select name="adminId" defaultValue={item.assigned_admin_id ?? ""} required>
+                  <option value="" disabled>تخصیص به مدیر</option>
+                  {admins.filter(a => a.active && ["owner", "supervisor", "support_agent"].includes(a.role)).map(a => <option key={a.telegram_user_id} value={a.telegram_user_id}>{a.role} · {a.telegram_user_id}</option>)}
+                </select>
+                <button className="small secondary" type="submit">تخصیص</button>
+              </form>}
               <span>{new Date(item.last_message_at).toLocaleString("fa-IR")}</span>
-              <button className="small secondary" type="submit">ذخیره</button>
-            </form> : "فقط مشاهده"}</td>
+            </div> : "فقط مشاهده"}</td>
           </tr>)}
           {!conversations.length && <tr><td colSpan={8}>هنوز مکالمه‌ای ثبت نشده یا migration 006 در محیط اجرا اعمال نشده است.</td></tr>}</tbody></table></div>
       </section>
