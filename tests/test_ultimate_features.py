@@ -106,3 +106,19 @@ def test_dashboard_rbac_checks_identity_and_role():
     assert "require_dashboard_owner" in api
     assert "ADMIN_EMAILS" in auth
     assert '"X-Admin-Email": session.user.email ?? ""' in actions
+
+
+def test_personal_data_export_and_erasure_cover_legacy_encrypted_routes():
+    migration = Path("migrations/010_privacy_lifecycle.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "sender_fingerprint" in migration
+    assert "reported_user_fingerprint" in migration
+    for method in ("export_user_data", "erase_user_data", "legacy_reply_routes_v3",
+                   "legacy_reply_routes_v2", "legacy_moderation_reports"):
+        assert f"def {method}" in db
+    assert 'Command("data_export")' in bot
+    assert 'Command("delete_data")' in bot
+    assert "delete_legacy_route_v3" in bot
+    assert "delete_legacy_route_v2" in bot
+    assert "delete_legacy_moderation_report" in bot
