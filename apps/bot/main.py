@@ -619,6 +619,9 @@ async def run() -> None:
 
     @dp.message(Command("block"))
     async def block_sender(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor", "support_agent"}:
+            await message.answer("مسدودسازی فرستنده فقط در دسترس مدیران پشتیبانی است. برای گزارش پیام نامناسب از /report استفاده کن.")
+            return
         if not message.reply_to_message:
             await message.answer("برای مسدودسازی، روی پیام ناشناس موردنظر Reply کن و /block را بفرست.")
             return
