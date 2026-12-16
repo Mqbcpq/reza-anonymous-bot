@@ -479,6 +479,22 @@ async def run() -> None:
         cancelled = await db.cancel_scheduled_announcement(int(raw_id), message.from_user.id)
         await message.answer("زمان‌بندی لغو شد." if cancelled else "زمان‌بندی پیدا نشد یا قبلاً پردازش شده است.")
 
+    @dp.message(Command("rate_limit"))
+    async def rate_limit(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) != "owner":
+            return
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice == "status" or not choice:
+            current = await db.get_rate_limit(settings.rate_limit_per_hour)
+            await message.answer(f"محدودیت فعلی: {current} پیام در ساعت برای هر کاربر.")
+            return
+        if not choice.isdigit() or not 1 <= int(choice) <= 500:
+            await message.answer("عدد باید بین ۱ تا ۵۰۰ باشد. نمونه: /rate_limit 20")
+            return
+        await db.set_rate_limit(int(choice), message.from_user.id)
+        await db.add_audit(message.from_user.id, "rate_limit_updated")
+        await message.answer(f"محدودیت ضداسپم روی {int(choice)} پیام در ساعت تنظیم شد.")
+
     @dp.message(Command("maintenance"))
     async def maintenance(message: Message) -> None:
         if await db.admin_role(message.from_user.id) != "owner":
