@@ -598,11 +598,21 @@ class Database:
         return row is not None
 
     async def remove_admin(self, telegram_user_id: int) -> bool:
-        result = await self.require_pool().execute(
-            "UPDATE admin_accounts SET active=FALSE, updated_at=now() WHERE telegram_user_id=$1 AND role<>'owner'",
-            telegram_user_id,
-        )
-        return result.endswith(" 1")
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """UPDATE admin_accounts SET active=FALSE,updated_at=now()
+                       WHERE telegram_user_id=$1 AND role<>'owner'
+                       RETURNING telegram_user_id""",
+                    telegram_user_id,
+                )
+                if row is None:
+                    return False
+                await conn.execute(
+                    "UPDATE conversations SET assigned_admin_id=NULL,updated_at=now() WHERE assigned_admin_id=$1",
+                    telegram_user_id,
+                )
+                return True
 
     async def dashboard_admins(self) -> list[dict]:
         rows = await self.require_pool().fetch(
