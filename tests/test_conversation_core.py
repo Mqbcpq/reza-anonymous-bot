@@ -37,3 +37,11 @@ def test_announcement_preferences_default_to_existing_broadcast_audience():
     assert 'Command("preferences")' in bot_source
     assert 'Command("announcements")' in bot_source
     assert "set_announcement_opt_out" in Path("core/db.py").read_text(encoding="utf-8")
+
+
+def test_admin_conversation_queue_and_update_are_protected():
+    api_source = Path("apps/api/main.py").read_text(encoding="utf-8")
+    assert '"/admin/conversations"' in api_source
+    assert '"/admin/conversations/{public_ref}/update"' in api_source
+    assert "require_dashboard_admin" in api_source
+    assert "At least one field must be provided" in api_source
