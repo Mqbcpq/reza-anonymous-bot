@@ -909,12 +909,32 @@ class Database:
             "message_content_note": "Message bodies and media are not stored by this service.",
         }
 
-    async def erase_user_data(self, user_id: int, fingerprint: str) -> bool:
+    async def erase_user_data(
+        self, user_id: int, fingerprint: str,
+        legacy_routes_v3: list[tuple[int, int]] | None = None,
+        legacy_routes_v2: list[int] | None = None,
+        legacy_reports: list[int] | None = None,
+    ) -> bool:
         pool = self.require_pool()
         if await self.admin_role(user_id):
             return False
         async with pool.acquire() as conn:
             async with conn.transaction():
+                for chat_id, message_id in legacy_routes_v3 or []:
+                    await conn.execute(
+                        "DELETE FROM reply_routes_v3 WHERE chat_id=$1 AND message_id=$2",
+                        chat_id, message_id,
+                    )
+                for message_id in legacy_routes_v2 or []:
+                    await conn.execute(
+                        "DELETE FROM reply_routes_v2 WHERE message_id=$1",
+                        message_id,
+                    )
+                for report_id in legacy_reports or []:
+                    await conn.execute(
+                        "DELETE FROM moderation_reports WHERE id=$1",
+                        report_id,
+                    )
                 await conn.execute(
                     "DELETE FROM reply_routes_v3 WHERE chat_id=$1 OR sender_fingerprint=$2",
                     user_id, fingerprint,
