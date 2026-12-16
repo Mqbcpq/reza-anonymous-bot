@@ -214,3 +214,10 @@ def test_automation_rules_are_allowlisted_and_metadata_only():
     assert "apply_ticket_automation" in db
     assert 'Command("automation")' in bot
     assert '"/admin/automation"' in api
+
+
+def test_ticket_automation_claim_is_idempotent():
+    migration = Path("migrations/016_automation_idempotency.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    assert "automation_triggered_at" in migration
+    assert "WHERE id=$1 AND automation_triggered_at IS NULL" in db
