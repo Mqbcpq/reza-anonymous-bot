@@ -32,7 +32,7 @@ async def run() -> None:
     @dp.message(CommandStart())
     async def start(message: Message) -> None:
         await db.ensure_user(message.from_user.id)
-        # This bot accepts anonymous messages for the configured owner only.
+        # User identity is disclosed to the owner and any explicitly authorized support admins.
         if await db.admin_role(message.from_user.id):
             await message.answer(
                 "دسترسی مدیریتی فعال است. این ربات ناشناس نیست؛ اطلاعات عمومی فرستنده برای صاحب ربات و مدیران پشتیبانی مجاز ارسال می‌شود."
@@ -451,7 +451,7 @@ async def run() -> None:
     async def reply_to_anonymous(message: Message) -> None:
         # Only the bot owner may use Reply to choose which anonymous sender receives a response.
         # Replies from other users are treated as ordinary anonymous messages by the next handler.
-        if not await db.admin_role(message.from_user.id):
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor", "support_agent"}:
             raise SkipHandler
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
@@ -490,10 +490,10 @@ async def run() -> None:
         if not await db.identity_notice_seen(message.from_user.id):
             await message.answer(
                 "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
-                "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
-                "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای صاحب ربات "
+                "و مدیران پشتیبانی مجاز ارسال می‌شود. شماره تلفن و ایمیل خودکار دریافت نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
-            await db.add_audit(message.from_user.id, "identity_notice_seen")
+            await db.add_audit(message.from_user.id, "identity_notice_v2_seen")
             return
         recipient_id = settings.admin_id
         if await db.is_blocked(recipient_id):
