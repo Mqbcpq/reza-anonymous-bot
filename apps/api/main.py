@@ -158,6 +158,16 @@ async def moderation_reports(limit: int = 50) -> dict:
         raise HTTPException(status_code=503, detail="Moderation data is temporarily unavailable") from exc
 
 
+@app.get("/admin/conversations", dependencies=[Depends(require_dashboard_admin)])
+async def admin_conversations(limit: int = 50, status: Literal["open", "pending", "resolved", "closed"] | None = None) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_conversations(limit, status)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Conversation data is temporarily unavailable") from exc
+
+
 @app.get("/admin/audit", dependencies=[Depends(require_dashboard_admin)])
 async def audit_events(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
