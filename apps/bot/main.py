@@ -47,18 +47,19 @@ async def run() -> None:
         # This bot accepts anonymous messages for the configured owner only.
         if message.from_user.id == settings.admin_id:
             await message.answer(
-                "پنل صاحب ربات فعال است. لینک عمومی ربات را برای دریافت پیام ناشناس به اشتراک بگذار."
+                "پنل صاحب ربات فعال است. این ربات دیگر ناشناس نیست؛ فرستنده پیش از ارسال از نمایش اطلاعات عمومی حساب تلگرامش به تو مطلع می‌شود."
             )
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
             return
-        if not await db.consent(message.from_user.id, "anonymous"):
-            await message.answer(
-                "برای ارسال پیام ناشناس به صاحب ربات، ابتدا رضایت پیام ناشناس را فعال کن.",
-                reply_markup=consent_keyboard(),
-            )
-            return
+        await db.add_audit(message.from_user.id, "identity_notice_seen")
+        await message.answer(
+            "توجه: این ربات ناشناس نیست. با ارسال پیام، نام نمایشی، نام کاربری (اگر داشته باشی)، "
+            "شناسه عددی و لینک پروفایل تلگرامت برای صاحب ربات نمایش داده می‌شود. "
+            "شماره تلفن و ایمیلت به‌طور خودکار در اختیار ربات قرار نمی‌گیرد. "
+            "اگر با این موضوع موافق نیستی، پیامی ارسال نکن."
+        )
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
@@ -74,14 +75,12 @@ async def run() -> None:
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
             "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
-            "/consent — تنظیم رضایت پیام ناشناس و اطلاعیه‌ها\n"
-            "/stop — توقف دریافت پیام ناشناس\n"
             "/unsubscribe — لغو اطلاعیه‌ها\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/price — مشاهده نرخ‌های بازار\n"
-            "همه پیام‌ها فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
+            "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
 
     @dp.message(Command("myid"))
@@ -89,13 +88,6 @@ async def run() -> None:
         me = await bot.get_me()
         await message.answer(
             f"لینک عمومی دریافت پیام برای صاحب ربات:\nhttps://t.me/{me.username}"
-        )
-
-    @dp.message(Command("consent"))
-    async def consent(message: Message) -> None:
-        await message.answer(
-            "رضایت پیام ناشناس و اطلاعیه کانال مستقل هستند. هرکدام را جداگانه فعال کن.",
-            reply_markup=consent_keyboard(),
         )
 
     @dp.callback_query(F.data.startswith("consent:"))
@@ -122,14 +114,6 @@ async def run() -> None:
                 )
             else:
                 await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
-
-    @dp.message(Command("stop"))
-    async def stop(message: Message) -> None:
-        await db.ensure_user(message.from_user.id)
-        await db.set_consent(message.from_user.id, "anonymous", False)
-        await db.clear_pending_recipient(message.from_user.id)
-        await db.add_audit(message.from_user.id, "consent_anonymous_off")
-        await message.answer("رضایت پیام ناشناس لغو شد.")
 
     @dp.message(Command("unsubscribe"))
     async def unsubscribe(message: Message) -> None:
@@ -163,10 +147,10 @@ async def run() -> None:
     @dp.message(Command("privacy"))
     async def privacy(message: Message) -> None:
         await message.answer(
-            "حریم خصوصی: متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند. "
-            "برای امکان پاسخ، شناسه فرستنده به‌صورت رمزگذاری‌شده و حداکثر تا "
-            f"{settings.reply_route_ttl_days} روز نگهداری می‌شود. اطلاعات فنی محدود "
-            "برای کنترل سوءاستفاده ثبت می‌شوند. رضایت پیام ناشناس و اطلاعیه مستقل است."
+            "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری در صورت وجود، "
+            "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
+            "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
+            f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود."
         )
 
     @dp.message(Command("send"))
@@ -174,9 +158,6 @@ async def run() -> None:
         await db.ensure_user(message.from_user.id)
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
-            return
-        if not await db.consent(message.from_user.id, "anonymous"):
-            await message.answer("ابتدا /consent را بزن و رضایت پیام ناشناس را فعال کن.")
             return
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await message.answer("محدودیت ارسال ساعتی پر شده است.")
@@ -309,32 +290,19 @@ async def run() -> None:
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
-        recipient_id = await db.get_pending_recipient(message.from_user.id)
-        # Consent is persistent: /start and anonymous consent are one-time setup.
-        # Recreate an expired/missing pending session automatically for opted-in users.
-        if recipient_id is None:
-            if not await db.consent(message.from_user.id, "anonymous"):
-                await message.answer(
-                    "برای ارسال پیام ناشناس، فقط یک‌بار رضایتت را فعال کن:",
-                    reply_markup=consent_keyboard(),
-                )
-                return
-            recipient_id = settings.admin_id
-            await db.set_pending_recipient(message.from_user.id, recipient_id)
-        # Enforce owner-only delivery even for stale pending sessions created by older versions.
-        if recipient_id != settings.admin_id:
-            recipient_id = settings.admin_id
-            await db.set_pending_recipient(message.from_user.id, recipient_id)
-        if not await db.consent(message.from_user.id, "anonymous"):
-            await db.clear_pending_recipient(message.from_user.id)
-            await message.answer("رضایت پیام ناشناس فعال نیست.")
+        # Existing users must see the identity disclosure once before any message is forwarded.
+        if not await db.identity_notice_seen(message.from_user.id):
+            await message.answer(
+                "توجه: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری (اگر داشته باشی)، "
+                "شناسه عددی و لینک پروفایل تلگرامت را همراه پیام می‌بیند. "
+                "شماره تلفن و ایمیل به‌طور خودکار نمایش داده نمی‌شود. "
+                "اگر با این موضوع موافق نیستی، پیام دیگری ارسال نکن."
+            )
+            await db.add_audit(message.from_user.id, "identity_notice_seen")
             return
-        if await db.is_blocked(recipient_id) or (
-            recipient_id != settings.admin_id
-            and not await db.consent(recipient_id, "anonymous")
-        ):
-            await db.clear_pending_recipient(message.from_user.id)
-            await message.answer("ارسال به این گیرنده در دسترس نیست.")
+        recipient_id = settings.admin_id
+        if await db.is_blocked(recipient_id):
+            await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
             await db.clear_pending_recipient(message.from_user.id)
@@ -356,12 +324,28 @@ async def run() -> None:
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
             )
-            # Keep the anonymous session active; refresh its 10-minute idle expiry.
-            await db.set_pending_recipient(message.from_user.id, settings.admin_id)
-            # Successful anonymous delivery stays silent to avoid extra chat messages.
+            # Send only Telegram profile fields disclosed to the sender before messaging.
+            username = f"@{message.from_user.username}" if message.from_user.username else "ندارد"
+            profile = (
+                f"https://t.me/{message.from_user.username}"
+                if message.from_user.username
+                else f"tg://user?id={message.from_user.id}"
+            )
+            identity_text = (
+                "مشخصات حساب فرستنده (طبق اطلاع‌رسانی قبلی):\n"
+                f"نام نمایشی: {message.from_user.full_name}\n"
+                f"نام کاربری: {username}\n"
+                f"شناسه تلگرام: {message.from_user.id}\n"
+                f"پروفایل: {profile}"
+            )
+            try:
+                await bot.send_message(settings.admin_id, identity_text)
+            except Exception:
+                log.warning("sender_identity_notice_delivery_failed")
+            # Successful delivery stays silent to the sender.
         except Exception:
             log.warning("anonymous_delivery_failed")
-            await message.answer("ارسال انجام نشد. مطمئن شو گیرنده ربات را استارت کرده است.")
+            await message.answer("ارسال انجام نشد. کمی بعد دوباره تلاش کن.")
 
     @dp.channel_post()
     async def channel_post(message: Message) -> None:
