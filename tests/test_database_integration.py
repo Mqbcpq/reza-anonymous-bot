@@ -27,7 +27,6 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert await db.set_admin_email(support_admin_id, "support@example.invalid")
             mapped = await db.dashboard_admin_by_email("support@example.invalid")
             assert mapped and mapped["role"] == "support_agent"
-            assert await db.remove_admin(support_admin_id)
 
             await db.set_user_language(sender_id, "en")
             await db.set_announcement_opt_out(sender_id, True)
@@ -48,6 +47,10 @@ def test_all_migrations_and_ultimate_database_workflows():
             await db.mark_conversation_replied(sender_id, owner_id, owner_id)
             assert (await db.user_latest_conversation(sender_id))["status"] == "pending"
             assert len(await db.dashboard_conversations()) == 1
+            assert len(await db.dashboard_conversations(query=ticket, priority="high", category="supp")) == 1
+            assert await db.assign_conversation(ticket, support_admin_id, owner_id)
+            assert (await db.dashboard_conversations())[0]["assigned_admin_id"] == support_admin_id
+            assert await db.remove_admin(support_admin_id)
 
             feedback_id = await db.add_feedback(sender_id, 5, "Helpful response")
             assert feedback_id > 0
