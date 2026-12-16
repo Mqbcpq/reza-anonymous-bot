@@ -64,7 +64,9 @@ def test_poll_delivery_is_durable_anonymous_and_respects_opt_out():
 def test_multi_admin_delivery_has_explicit_updated_identity_notice():
     db = Path("core/db.py").read_text(encoding="utf-8")
     bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
-    assert "identity_notice_v2_seen" in db
+    assert "identity_notice_seen" in db
+    assert 'event_type = f"identity_notice_v{version}_seen"' in db
+    assert 'identity_notice_v{await db.current_identity_notice_version()}_seen' in bot
     assert "active_admin_ids" in db
     assert "مدیران پشتیبانی مجاز" in bot
     assert "admin_message_delivery_failed" in bot
@@ -120,9 +122,15 @@ def test_personal_data_export_and_erasure_cover_legacy_encrypted_routes():
         assert f"def {method}" in db
     assert 'Command("data_export")' in bot
     assert 'Command("delete_data")' in bot
-    assert "delete_legacy_route_v3" in bot
-    assert "delete_legacy_route_v2" in bot
-    assert "delete_legacy_moderation_report" in bot
+    # Legacy encrypted rows are decrypted only to identify matching records;
+    # deletion is then performed atomically by erase_user_data.
+    assert "legacy_reply_routes_v3()" in bot
+    assert "legacy_reply_routes_v2()" in bot
+    assert "legacy_moderation_reports()" in bot
+    assert "erase_user_data(" in bot
+    assert "DELETE FROM reply_routes_v3 WHERE chat_id=$1 AND message_id=$2" in db
+    assert "DELETE FROM reply_routes_v2 WHERE message_id=$1" in db
+    assert "DELETE FROM moderation_reports WHERE id=$1" in db
 
 
 def test_unanswered_ticket_reminders_are_deduplicated_and_audited():
