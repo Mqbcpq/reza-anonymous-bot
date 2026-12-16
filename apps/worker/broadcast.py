@@ -29,9 +29,11 @@ async def claim_one(pool: asyncpg.Pool):
             )
             await conn.execute(
                 """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
-                   SELECT $1, c.user_id
-                   FROM consent_records c
-                   WHERE c.consent_type='broadcast' AND c.enabled=TRUE
+                   SELECT $1, u.user_id
+                   FROM app_users u
+                   LEFT JOIN consent_records c
+                     ON c.user_id=u.user_id AND c.consent_type='broadcast'
+                   WHERE COALESCE(c.enabled, TRUE)=TRUE
                    ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
                 job["id"],
             )
@@ -64,10 +66,13 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
 
     for row in rows:
         try:
-            # Re-check consent immediately before delivery so an unsubscribe is respected.
+            # Include all registered users by default; respect an explicit /unsubscribe.
             allowed = await pool.fetchval(
-                """SELECT enabled FROM consent_records
-                   WHERE user_id=$1 AND consent_type='broadcast'""",
+                """SELECT COALESCE(
+                     (SELECT enabled FROM consent_records
+                      WHERE user_id=$1 AND consent_type='broadcast'),
+                     TRUE
+                   )""",
                 row["recipient_user_id"],
             )
             if not allowed:
