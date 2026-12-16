@@ -81,8 +81,19 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
         return False
 
     for row in rows:
+        opted_out = await pool.fetchval(
+            "SELECT announcement_opt_out FROM user_preferences WHERE user_id=$1",
+            row["recipient_user_id"],
+        )
+        if bool(opted_out):
+            await pool.execute(
+                """UPDATE broadcast_deliveries SET status='skipped',
+                   last_error_code='user_opted_out',updated_at=now() WHERE id=$1""",
+                row["id"],
+            )
+            continue
         try:
-            # Deliver announcements to every registered user.
+            # Deliver announcements only while the user remains opted in.
             await bot.copy_message(
                 chat_id=row["recipient_user_id"],
                 from_chat_id=row["channel_id"],
@@ -253,6 +264,17 @@ async def deliver_poll_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 10)
         return False
 
     for row in rows:
+        opted_out = await pool.fetchval(
+            "SELECT announcement_opt_out FROM user_preferences WHERE user_id=$1",
+            row["recipient_user_id"],
+        )
+        if bool(opted_out):
+            await pool.execute(
+                """UPDATE poll_deliveries SET status='skipped',
+                   last_error_code='user_opted_out',updated_at=now() WHERE id=$1""",
+                row["id"],
+            )
+            continue
         try:
             options = row["options"]
             if isinstance(options, str):
