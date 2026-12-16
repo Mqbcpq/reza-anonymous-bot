@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 
-const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+const adminEmails = new Set((process.env.ADMIN_EMAILS ?? process.env.ADMIN_EMAIL ?? "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean));
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
@@ -12,7 +12,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async signIn({ profile }) {
       const email = typeof profile?.email === "string" ? profile.email.toLowerCase() : "";
-      return Boolean(adminEmail && email && email === adminEmail && profile?.email_verified === true);
+      return Boolean(email && adminEmails.has(email) && profile?.email_verified === true);
     },
     async session({ session }) {
       return session;
