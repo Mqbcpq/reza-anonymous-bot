@@ -641,7 +641,7 @@ async def run() -> None:
 
     @dp.message(F.reply_to_message)
     async def reply_to_anonymous(message: Message) -> None:
-        # Only the bot owner may use Reply to choose which anonymous sender receives a response.
+        # Only owner, supervisor, and support-agent roles may reply to a routed sender.
         # Replies from other users are treated as ordinary anonymous messages by the next handler.
         if await db.admin_role(message.from_user.id) not in {"owner", "supervisor", "support_agent"}:
             raise SkipHandler
@@ -743,30 +743,30 @@ async def run() -> None:
                     parse_mode="HTML",
                     reply_to_message_id=copied.message_id,
                 )
-                for extra_admin_id in await db.active_admin_ids():
-                    if extra_admin_id == settings.admin_id:
-                        continue
-                    try:
-                        extra_copy = await bot.copy_message(
-                            chat_id=extra_admin_id,
-                            from_chat_id=message.chat.id,
-                            message_id=message.message_id,
-                        )
-                        await db.save_route(
-                            extra_admin_id, extra_copy.message_id,
-                            cipher.encrypt_user_id(message.from_user.id),
-                            settings.reply_route_ttl_days,
-                            cipher.fingerprint(message.from_user.id),
-                        )
-                        await bot.send_message(
-                            extra_admin_id, identity_text, parse_mode="HTML",
-                            reply_to_message_id=extra_copy.message_id,
-                        )
-                    except Exception as exc:
-                        log.warning("admin_message_delivery_failed admin_id=%s error_type=%s",
-                                    extra_admin_id, type(exc).__name__)
-            except Exception:
-                log.warning("sender_identity_notice_delivery_failed")
+            except Exception as exc:
+                log.warning("owner_identity_notice_delivery_failed error_type=%s", type(exc).__name__)
+            for extra_admin_id in await db.active_admin_ids():
+                if extra_admin_id == settings.admin_id:
+                    continue
+                try:
+                    extra_copy = await bot.copy_message(
+                        chat_id=extra_admin_id,
+                        from_chat_id=message.chat.id,
+                        message_id=message.message_id,
+                    )
+                    await db.save_route(
+                        extra_admin_id, extra_copy.message_id,
+                        cipher.encrypt_user_id(message.from_user.id),
+                        settings.reply_route_ttl_days,
+                        cipher.fingerprint(message.from_user.id),
+                    )
+                    await bot.send_message(
+                        extra_admin_id, identity_text, parse_mode="HTML",
+                        reply_to_message_id=extra_copy.message_id,
+                    )
+                except Exception as exc:
+                    log.warning("admin_message_delivery_failed admin_id=%s error_type=%s",
+                                extra_admin_id, type(exc).__name__)
             # Successful delivery stays silent to the sender.
         except Exception:
             log.warning("anonymous_delivery_failed")
