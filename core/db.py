@@ -522,6 +522,92 @@ class Database:
             for r in rows
         ]
 
+    async def add_automation_rule(
+        self, creator_id: int, action_type: str, action_value: str,
+        message_type: str | None = None,
+    ) -> int:
+        if action_type not in {"set_priority", "set_category", "notify_admins"}:
+            raise ValueError("Unsupported automation action")
+        if message_type is not None and message_type not in {
+            "text", "photo", "video", "voice", "audio", "document", "animation", "video_note"
+        }:
+            raise ValueError("Unsupported Telegram message type")
+        value = action_value.strip()
+        if action_type == "set_priority" and value not in {"low", "normal", "high", "urgent"}:
+            raise ValueError("Invalid priority")
+        if action_type == "set_category" and not 1 <= len(value) <= 40:
+            raise ValueError("Invalid category")
+        if action_type == "notify_admins" and value != "notify":
+            raise ValueError("notify_admins action value must be notify")
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO automation_rules(trigger_type,message_type,action_type,action_value,created_by)
+               VALUES('new_ticket',$1,$2,$3,$4) RETURNING id""",
+            message_type, action_type, value, creator_id,
+        )
+        return int(row["id"])
+
+    async def list_automation_rules(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,trigger_type,message_type,action_type,action_value,enabled,created_by,created_at
+               FROM automation_rules ORDER BY id DESC LIMIT 100"""
+        )
+        return [{"id": int(r["id"]), "trigger_type": r["trigger_type"],
+                 "message_type": r["message_type"], "action_type": r["action_type"],
+                 "action_value": r["action_value"], "enabled": bool(r["enabled"]),
+                 "created_by": int(r["created_by"]), "created_at": r["created_at"].isoformat()}
+                for r in rows]
+
+    async def delete_automation_rule(self, rule_id: int) -> bool:
+        result = await self.require_pool().execute(
+            "DELETE FROM automation_rules WHERE id=$1",
+            rule_id,
+        )
+        return result.endswith(" 1")
+
+    async def apply_ticket_automation(self, public_ref: str, message_type: str) -> int:
+        rules = await self.require_pool().fetch(
+            """SELECT id,action_type,action_value FROM automation_rules
+               WHERE enabled=TRUE AND trigger_type='new_ticket'
+                 AND (message_type IS NULL OR message_type=$1)
+               ORDER BY id""",
+            message_type[:24],
+        )
+        applied = 0
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                conversation_id = await conn.fetchval(
+                    "SELECT id FROM conversations WHERE public_ref=$1 FOR UPDATE",
+                    public_ref,
+                )
+                if conversation_id is None:
+                    return 0
+                for rule in rules:
+                    if rule["action_type"] == "set_priority":
+                        await conn.execute(
+                            "UPDATE conversations SET priority=$2,updated_at=now() WHERE id=$1",
+                            conversation_id, rule["action_value"],
+                        )
+                    elif rule["action_type"] == "set_category":
+                        await conn.execute(
+                            "UPDATE conversations SET category=$2,updated_at=now() WHERE id=$1",
+                            conversation_id, rule["action_value"],
+                        )
+                    elif rule["action_type"] == "notify_admins":
+                        await conn.execute(
+                            """INSERT INTO admin_notifications(admin_user_id,notification_type,summary)
+                               SELECT telegram_user_id,'automation_rule',
+                                      'قانون اتوماسیون روی درخواست ' || $1 || ' اجرا شد.'
+                               FROM admin_accounts WHERE active=TRUE""",
+                            public_ref,
+                        )
+                    await conn.execute(
+                        """INSERT INTO conversation_events(conversation_id,event_type)
+                           VALUES($1,'automation_applied')""",
+                        conversation_id,
+                    )
+                    applied += 1
+        return applied
+
     async def assign_conversation(self, public_ref: str, admin_id: int, actor_id: int) -> bool:
         if await self.admin_role(admin_id) not in {"owner", "supervisor", "support_agent"}:
             return False
