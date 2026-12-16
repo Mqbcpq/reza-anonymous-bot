@@ -28,6 +28,13 @@ class Database:
                ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()""", user_id,
         )
 
+    async def identity_notice_seen(self, user_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type='identity_notice_seen' LIMIT 1",
+            user_id,
+        )
+        return row is not None
+
     async def consent(self, user_id: int, kind: str) -> bool:
         row = await self.require_pool().fetchrow(
             "SELECT enabled FROM consent_records WHERE user_id=$1 AND consent_type=$2",
