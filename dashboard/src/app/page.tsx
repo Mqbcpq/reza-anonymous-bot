@@ -92,6 +92,9 @@ export default async function Home() {
     market = null;
   }
 
+  const canSupport = ["owner", "supervisor", "support_agent"].includes(currentAdmin?.role ?? "");
+  const canManageChannels = ["owner", "supervisor"].includes(currentAdmin?.role ?? "");
+
   return (
     <main className="shell">
       <header className="topbar">
@@ -116,11 +119,11 @@ export default async function Home() {
           <div className="table-wrap"><table><thead><tr><th>دارایی</th><th>قیمت دلاری</th><th>قیمت تومانی</th><th>زمان داده</th></tr></thead><tbody>{market.assets.map(a => <tr key={a.symbol}><td>{a.symbol}</td><td>{a.price_usd.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{a.price_toman.toLocaleString("fa-IR", { maximumFractionDigits: 0 })}</td><td>{new Date(a.observed_at).toLocaleString("fa-IR")}</td></tr>)}</tbody></table></div></> : <p className="muted">داده بازار در دسترس نیست یا قدیمی است.</p>}
       </section>
       <section className="panel"><h2>کانال‌های اطلاع‌رسانی</h2>
-        <div className="table-wrap"><table><thead><tr><th>شناسه کانال</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>{channels.map(c => <tr key={c.channel_id}><td>{c.channel_id}</td><td>{c.enabled ? "فعال" : "غیرفعال"}</td><td><form action={setChannelEnabled}><input type="hidden" name="channelId" value={c.channel_id}/><input type="hidden" name="enabled" value={c.enabled ? "false" : "true"}/><button className={c.enabled ? "small danger" : "small secondary"} type="submit">{c.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></form></td></tr>)}{!channels.length && <tr><td colSpan={3}>کانالی ثبت نشده است؛ مدیر می‌تواند از دستور /addchannel استفاده کند.</td></tr>}</tbody></table></div>
+        <div className="table-wrap"><table><thead><tr><th>شناسه کانال</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>{channels.map(c => <tr key={c.channel_id}><td>{c.channel_id}</td><td>{c.enabled ? "فعال" : "غیرفعال"}</td><td>{canManageChannels ? <form action={setChannelEnabled}><input type="hidden" name="channelId" value={c.channel_id}/><input type="hidden" name="enabled" value={c.enabled ? "false" : "true"}/><button className={c.enabled ? "small danger" : "small secondary"} type="submit">{c.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></form> : "فقط مشاهده"}</td></tr>)}{!channels.length && <tr><td colSpan={3}>کانالی ثبت نشده است؛ مدیر می‌تواند از دستور /addchannel استفاده کند.</td></tr>}</tbody></table></div>
       </section>
       <section className="panel"><h2>مدیریت کاربران</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه کاربر</th><th>رضایت ناشناس</th><th>رضایت اطلاعیه</th><th>آخرین فعالیت</th><th>وضعیت</th><th>اقدام</th></tr></thead>
-          <tbody>{users.map(u => <tr key={u.user_id}><td>{u.user_id}</td><td>{u.anonymous_enabled ? "فعال" : "غیرفعال"}</td><td>{u.broadcast_enabled ? "فعال" : "غیرفعال"}</td><td>{new Date(u.last_seen_at).toLocaleString("fa-IR")}</td><td>{u.blocked ? "مسدود" : "فعال"}</td><td><form action={setUserBlocked}><input type="hidden" name="userId" value={u.user_id}/><input type="hidden" name="blocked" value={u.blocked ? "false" : "true"}/><button className={u.blocked ? "small secondary" : "small danger"} type="submit">{u.blocked ? "رفع مسدودی" : "مسدودسازی"}</button></form></td></tr>)}
+          <tbody>{users.map(u => <tr key={u.user_id}><td>{u.user_id}</td><td>{u.anonymous_enabled ? "فعال" : "غیرفعال"}</td><td>{u.broadcast_enabled ? "فعال" : "غیرفعال"}</td><td>{new Date(u.last_seen_at).toLocaleString("fa-IR")}</td><td>{u.blocked ? "مسدود" : "فعال"}</td><td>{canSupport ? <form action={setUserBlocked}><input type="hidden" name="userId" value={u.user_id}/><input type="hidden" name="blocked" value={u.blocked ? "false" : "true"}/><button className={u.blocked ? "small secondary" : "small danger"} type="submit">{u.blocked ? "رفع مسدودی" : "مسدودسازی"}</button></form> : "فقط مشاهده"}</td></tr>)}
           {!users.length && <tr><td colSpan={6}>کاربری برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
       <section className="panel"><h2>درخواست‌های پشتیبانی</h2>
@@ -128,14 +131,14 @@ export default async function Home() {
         <div className="table-wrap"><table><thead><tr><th>شناسه پیگیری</th><th>کاربر</th><th>تعداد پیام</th><th>وضعیت</th><th>اولویت</th><th>دسته</th><th>آخرین فعالیت</th><th>ذخیره</th></tr></thead>
           <tbody>{conversations.map(item => <tr key={item.public_ref}>
             <td>{item.public_ref}</td><td>{item.sender_user_id}</td><td>{item.message_count}</td>
-            <td colSpan={5}><form action={updateConversation} className="actions">
+            <td colSpan={5}>{canSupport ? <form action={updateConversation} className="actions">
               <input type="hidden" name="publicRef" value={item.public_ref}/>
               <select name="status" defaultValue={item.status}><option value="open">باز</option><option value="pending">در حال پیگیری</option><option value="resolved">حل‌شده</option><option value="closed">بسته</option></select>
               <select name="priority" defaultValue={item.priority}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
               <input name="category" defaultValue={item.category} maxLength={40} aria-label="دسته‌بندی"/>
               <span>{new Date(item.last_message_at).toLocaleString("fa-IR")}</span>
               <button className="small secondary" type="submit">ذخیره</button>
-            </form></td>
+            </form> : "فقط مشاهده"}</td>
           </tr>)}
           {!conversations.length && <tr><td colSpan={8}>هنوز مکالمه‌ای ثبت نشده یا migration 006 در محیط اجرا اعمال نشده است.</td></tr>}</tbody></table></div>
       </section>
@@ -187,7 +190,7 @@ export default async function Home() {
       </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th><th>اقدام</th></tr></thead>
-          <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td><td>{r.status === "open" ? <div className="actions"><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="reviewed"/><button className="small secondary" type="submit">بررسی شد</button></form><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="dismissed"/><button className="small danger" type="submit">رد گزارش</button></form><form action={blockReportedSender}><input type="hidden" name="reportId" value={r.id}/><button className="small danger" type="submit">مسدودسازی فرستنده</button></form></div> : "—"}</td></tr>)}
+          <tbody>{reports.map(r => <tr key={r.id}><td>{r.id}</td><td>{r.reporter_user_id}</td><td>{r.route_message_id}</td><td>{r.status}</td><td>{new Date(r.created_at).toLocaleString("fa-IR")}</td><td>{r.status === "open" && canSupport ? <div className="actions"><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="reviewed"/><button className="small secondary" type="submit">بررسی شد</button></form><form action={updateReportStatus}><input type="hidden" name="reportId" value={r.id}/><input type="hidden" name="status" value="dismissed"/><button className="small danger" type="submit">رد گزارش</button></form><form action={blockReportedSender}><input type="hidden" name="reportId" value={r.id}/><button className="small danger" type="submit">مسدودسازی فرستنده</button></form></div> : "—"}</td></tr>)}
           {!reports.length && <tr><td colSpan={6}>گزارشی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
       </section>
       <section className="panel"><h2>رویدادهای مدیریتی</h2>
