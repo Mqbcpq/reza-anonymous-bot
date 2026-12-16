@@ -51,6 +51,7 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert await db.assign_conversation(ticket, support_admin_id, owner_id)
             assert (await db.dashboard_conversations())[0]["assigned_admin_id"] == support_admin_id
             assert await db.remove_admin(support_admin_id)
+            assert (await db.dashboard_conversations())[0]["assigned_admin_id"] is None
 
             feedback_id = await db.add_feedback(sender_id, 5, "Helpful response")
             assert feedback_id > 0
