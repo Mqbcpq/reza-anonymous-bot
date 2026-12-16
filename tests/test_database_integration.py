@@ -52,6 +52,12 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert (await db.dashboard_conversations())[0]["assigned_admin_id"] == support_admin_id
             assert await db.remove_admin(support_admin_id)
             assert (await db.dashboard_conversations())[0]["assigned_admin_id"] is None
+            rule_id = await db.add_automation_rule(owner_id, "set_priority", "urgent", "voice")
+            assert rule_id > 0
+            assert await db.apply_ticket_automation(ticket, "voice") == 1
+            assert (await db.user_latest_conversation(sender_id))["priority"] == "urgent"
+            assert (await db.list_automation_rules())[0]["id"] == rule_id
+            assert await db.delete_automation_rule(rule_id)
 
             feedback_id = await db.add_feedback(sender_id, 5, "Helpful response")
             assert feedback_id > 0
