@@ -9,6 +9,10 @@ type Audit = { id: number; actor_user_id: number | null; event_type: string; cre
 type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 type Channel = { channel_id: number; enabled: boolean; created_at: string };
 type Conversation = { public_ref: string; sender_user_id: number; status: string; category: string; priority: string; message_count: number; created_at: string; updated_at: string; last_message_at: string };
+type Feedback = { id: number; user_id: number; rating: number; category: string; comment: string | null; status: string; created_at: string };
+type Analytics = { days: number; totals: Record<string, number>; daily: { date: string; conversations: number }[] };
+type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: boolean }[]; queues: Record<string, number> };
+type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -24,6 +28,10 @@ export default async function Home() {
   let users: AdminUser[] = [];
   let channels: Channel[] = [];
   let conversations: Conversation[] = [];
+  let feedback: Feedback[] = [];
+  let analytics: Analytics | null = null;
+  let health: WorkerHealth | null = null;
+  let scheduled: Scheduled[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -49,6 +57,21 @@ export default async function Home() {
   } catch {
     // Migration 006 may not yet be applied in a running environment; keep the rest of the dashboard usable.
     conversations = [];
+  }
+
+  try {
+    const [feedbackData, analyticsData, healthData, scheduleData] = await Promise.all([
+      getAdminData<{ items: Feedback[] }>("feedback"),
+      getAdminData<Analytics>("analytics"),
+      getAdminData<WorkerHealth>("health"),
+      getAdminData<{ items: Scheduled[] }>("scheduled-announcements")
+    ]);
+    feedback = feedbackData?.items ?? [];
+    analytics = analyticsData;
+    health = healthData;
+    scheduled = scheduleData?.items ?? [];
+  } catch {
+    // Operations widgets remain optional until migration 007 is applied.
   }
 
   try {
@@ -103,6 +126,39 @@ export default async function Home() {
             </form></td>
           </tr>)}
           {!conversations.length && <tr><td colSpan={8}>هنوز مکالمه‌ای ثبت نشده یا migration 006 در محیط اجرا اعمال نشده است.</td></tr>}</tbody></table></div>
+      </section>
+      <section className="panel"><h2>آمار پیشرفته</h2>
+        <p>در بازه {analytics?.days ?? 30} روز گذشته</p>
+        <div className="metrics">
+          <Metric label="کل مکالمه‌ها" value={analytics?.totals.conversations}/>
+          <Metric label="بازخوردها" value={analytics?.totals.feedback}/>
+          <Metric label="اطلاعیه‌های زمان‌بندی‌شده" value={analytics?.totals.scheduled}/>
+          <Metric label="مکالمه‌های فعال" value={analytics?.totals.active_conversations}/>
+        </div>
+        <div className="table-wrap"><table><thead><tr><th>روز</th><th>مکالمه‌های جدید</th></tr></thead><tbody>
+          {(analytics?.daily ?? []).map(day => <tr key={day.date}><td>{day.date}</td><td>{day.conversations}</td></tr>)}
+          {!analytics?.daily.length && <tr><td colSpan={2}>داده‌ای برای نمایش نیست.</td></tr>}
+        </tbody></table></div>
+        <p><a href="/api/admin/conversations.csv">دریافت خروجی CSV مکالمه‌ها</a></p>
+      </section>
+      <section className="panel"><h2>سلامت سرویس‌ها</h2>
+        <div className="table-wrap"><table><thead><tr><th>Worker</th><th>آخرین heartbeat</th><th>وضعیت</th></tr></thead><tbody>
+          {(health?.workers ?? []).map(worker => <tr key={worker.name}><td>{worker.name}</td><td>{new Date(worker.last_seen_at).toLocaleString("fa-IR")}</td><td>{worker.healthy ? "سالم" : "نیازمند بررسی"}</td></tr>)}
+          {!health?.workers.length && <tr><td colSpan={3}>هنوز heartbeat ثبت نشده است.</td></tr>}
+        </tbody></table></div>
+        <p className="muted">صف اعلان‌ها: {health?.queues.queued_notifications ?? "—"} · صف اطلاعیه‌ها: {health?.queues.queued_broadcasts ?? "—"} · ناموفق: {health?.queues.failed_broadcasts ?? "—"}</p>
+      </section>
+      <section className="panel"><h2>اطلاعیه‌های زمان‌بندی‌شده</h2>
+        <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>زمان UTC</th><th>وضعیت</th></tr></thead><tbody>
+          {scheduled.map(item => <tr key={item.id}><td>{item.id}</td><td>{new Date(item.scheduled_at).toLocaleString("fa-IR")}</td><td>{item.status}</td></tr>)}
+          {!scheduled.length && <tr><td colSpan={3}>زمان‌بندی‌ای برای نمایش وجود ندارد.</td></tr>}
+        </tbody></table></div>
+      </section>
+      <section className="panel"><h2>بازخورد کاربران</h2>
+        <div className="table-wrap"><table><thead><tr><th>کاربر</th><th>امتیاز</th><th>نظر</th><th>زمان</th></tr></thead><tbody>
+          {feedback.map(item => <tr key={item.id}><td>{item.user_id}</td><td>{item.rating}/5</td><td>{item.comment ?? "—"}</td><td>{new Date(item.created_at).toLocaleString("fa-IR")}</td></tr>)}
+          {!feedback.length && <tr><td colSpan={4}>بازخوردی ثبت نشده است.</td></tr>}
+        </tbody></table></div>
       </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th><th>اقدام</th></tr></thead>
