@@ -158,6 +158,33 @@ async def moderation_reports(limit: int = 50) -> dict:
         raise HTTPException(status_code=503, detail="Moderation data is temporarily unavailable") from exc
 
 
+class ConversationUpdate(BaseModel):
+    status: Literal["open", "pending", "resolved", "closed"] | None = None
+    priority: Literal["low", "normal", "high", "urgent"] | None = None
+    category: str | None = None
+
+
+@app.post("/admin/conversations/{public_ref}/update", dependencies=[Depends(require_dashboard_admin)])
+async def update_admin_conversation(public_ref: str, payload: ConversationUpdate) -> dict:
+    if not public_ref.startswith("RZ-") or len(public_ref) > 16:
+        raise HTTPException(status_code=422, detail="Invalid conversation reference")
+    category = payload.category.strip() if payload.category is not None else None
+    if category is not None and not 1 <= len(category) <= 40:
+        raise HTTPException(status_code=422, detail="category must contain 1 to 40 characters")
+    if payload.status is None and payload.priority is None and category is None:
+        raise HTTPException(status_code=422, detail="At least one field must be provided")
+    try:
+        updated = await db.update_conversation(public_ref, payload.status, payload.priority, category)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        await db.add_audit(settings.admin_id, "conversation_updated")
+        return {"updated": True, "public_ref": public_ref}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Conversation update failed") from exc
+
+
 @app.get("/admin/conversations", dependencies=[Depends(require_dashboard_admin)])
 async def admin_conversations(limit: int = 50, status: Literal["open", "pending", "resolved", "closed"] | None = None) -> dict:
     if not 1 <= limit <= 100:
