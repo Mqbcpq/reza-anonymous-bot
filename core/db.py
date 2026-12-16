@@ -30,7 +30,7 @@ class Database:
 
     async def identity_notice_seen(self, user_id: int) -> bool:
         row = await self.require_pool().fetchrow(
-            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type='identity_notice_seen' LIMIT 1",
+            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type='identity_notice_v2_seen' LIMIT 1",
             user_id,
         )
         return row is not None
@@ -412,6 +412,12 @@ class Database:
                  updated_at=now()""",
             telegram_user_id,
         )
+
+    async def active_admin_ids(self) -> list[int]:
+        rows = await self.require_pool().fetch(
+            "SELECT telegram_user_id FROM admin_accounts WHERE active=TRUE ORDER BY role,created_at"
+        )
+        return [int(row["telegram_user_id"]) for row in rows]
 
     async def admin_role(self, telegram_user_id: int) -> str | None:
         row = await self.require_pool().fetchrow(
