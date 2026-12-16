@@ -45,3 +45,11 @@ def test_admin_conversation_queue_and_update_are_protected():
     assert '"/admin/conversations/{public_ref}/update"' in api_source
     assert "require_dashboard_admin" in api_source
     assert "At least one field must be provided" in api_source
+
+
+def test_owner_reply_updates_ticket_state():
+    db_source = Path("core/db.py").read_text(encoding="utf-8")
+    bot_source = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "mark_conversation_replied" in db_source
+    assert "'admin_replied'" in db_source
+    assert "await db.mark_conversation_replied(" in bot_source
