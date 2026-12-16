@@ -25,8 +25,8 @@ bearer = HTTPBearer(auto_error=False)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.connect()
-    await db.ensure_owner_admin(settings.admin_id, settings.admin_email)
     try:
+        await db.ensure_owner_admin(settings.admin_id, settings.admin_email)
         yield
     finally:
         await market.close()
