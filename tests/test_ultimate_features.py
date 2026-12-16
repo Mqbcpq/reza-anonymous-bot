@@ -222,3 +222,13 @@ def test_ticket_automation_claim_is_idempotent():
     db = Path("core/db.py").read_text(encoding="utf-8")
     assert "automation_triggered_at" in migration
     assert "WHERE id=$1 AND automation_triggered_at IS NULL" in db
+
+
+def test_sender_disclosure_version_increments_when_admin_roster_changes():
+    migration = Path("migrations/017_identity_notice_versions.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "identity_notice_version" in migration
+    assert "current_identity_notice_version" in db
+    assert "identity_notice_v{await db.current_identity_notice_version()}_seen" in bot
+    assert db.count("identity_notice_version','3'::jsonb") >= 2
