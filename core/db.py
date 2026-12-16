@@ -393,6 +393,192 @@ class Database:
             for r in rows
         ]
 
+    async def ensure_owner_admin(self, telegram_user_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO admin_accounts(telegram_user_id, role)
+               VALUES($1,'owner')
+               ON CONFLICT(telegram_user_id) DO UPDATE SET role='owner', active=TRUE,
+                 updated_at=now()""",
+            telegram_user_id,
+        )
+
+    async def admin_role(self, telegram_user_id: int) -> str | None:
+        row = await self.require_pool().fetchrow(
+            "SELECT role FROM admin_accounts WHERE telegram_user_id=$1 AND active=TRUE",
+            telegram_user_id,
+        )
+        return row["role"] if row else None
+
+    async def add_admin(self, telegram_user_id: int, role: str, created_by: int) -> bool:
+        if role not in {"supervisor", "support_agent", "analyst"}:
+            raise ValueError("Invalid admin role")
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO admin_accounts(telegram_user_id, role, created_by)
+               VALUES($1,$2,$3)
+               ON CONFLICT(telegram_user_id) DO UPDATE
+               SET role=EXCLUDED.role, active=TRUE, created_by=EXCLUDED.created_by, updated_at=now()
+               RETURNING telegram_user_id""",
+            telegram_user_id, role, created_by,
+        )
+        return row is not None
+
+    async def remove_admin(self, telegram_user_id: int) -> bool:
+        result = await self.require_pool().execute(
+            "UPDATE admin_accounts SET active=FALSE, updated_at=now() WHERE telegram_user_id=$1 AND role<>'owner'",
+            telegram_user_id,
+        )
+        return result.endswith(" 1")
+
+    async def dashboard_admins(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT telegram_user_id, role, active, created_by, created_at
+               FROM admin_accounts ORDER BY created_at"""
+        )
+        return [{"telegram_user_id": int(r["telegram_user_id"]), "role": r["role"],
+                 "active": bool(r["active"]), "created_by": r["created_by"],
+                 "created_at": r["created_at"].isoformat()} for r in rows]
+
+    async def save_reply(self, owner_id: int, shortcut: str, title: str, body: str) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO saved_replies(owner_user_id,shortcut,title,body)
+               VALUES($1,$2,$3,$4)
+               ON CONFLICT(owner_user_id,shortcut) DO UPDATE
+               SET title=EXCLUDED.title, body=EXCLUDED.body, updated_at=now()""",
+            owner_id, shortcut, title, body,
+        )
+
+    async def list_saved_replies(self, owner_id: int) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT shortcut,title,body,updated_at FROM saved_replies
+               WHERE owner_user_id=$1 ORDER BY shortcut LIMIT 50""",
+            owner_id,
+        )
+        return [{"shortcut": r["shortcut"], "title": r["title"], "body": r["body"],
+                 "updated_at": r["updated_at"].isoformat()} for r in rows]
+
+    async def delete_saved_reply(self, owner_id: int, shortcut: str) -> bool:
+        result = await self.require_pool().execute(
+            "DELETE FROM saved_replies WHERE owner_user_id=$1 AND shortcut=$2",
+            owner_id, shortcut,
+        )
+        return result.endswith(" 1")
+
+    async def get_saved_reply(self, owner_id: int, shortcut: str) -> dict | None:
+        row = await self.require_pool().fetchrow(
+            "SELECT shortcut,title,body FROM saved_replies WHERE owner_user_id=$1 AND shortcut=$2",
+            owner_id, shortcut,
+        )
+        return dict(row) if row else None
+
+    async def enqueue_scheduled_announcement(
+        self, creator_id: int, source_chat_id: int, source_message_id: int, scheduled_at,
+    ) -> int | None:
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO scheduled_announcements
+               (created_by,source_chat_id,source_message_id,scheduled_at)
+               VALUES($1,$2,$3,$4)
+               ON CONFLICT(source_chat_id,source_message_id) DO NOTHING
+               RETURNING id""",
+            creator_id, source_chat_id, source_message_id, scheduled_at,
+        )
+        return int(row["id"]) if row else None
+
+    async def cancel_scheduled_announcement(self, announcement_id: int, actor_id: int) -> bool:
+        result = await self.require_pool().execute(
+            """UPDATE scheduled_announcements SET status='cancelled'
+               WHERE id=$1 AND created_by=$2 AND status='queued'""",
+            announcement_id, actor_id,
+        )
+        return result.endswith(" 1")
+
+    async def list_scheduled_announcements(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,created_by,scheduled_at,status FROM scheduled_announcements
+               ORDER BY scheduled_at DESC LIMIT $1""",
+            limit,
+        )
+        return [{"id": int(r["id"]), "created_by": int(r["created_by"]),
+                 "scheduled_at": r["scheduled_at"].isoformat(), "status": r["status"]} for r in rows]
+
+    async def enqueue_due_announcements(self) -> int:
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                rows = await conn.fetch(
+                    """SELECT id,source_chat_id,source_message_id
+                       FROM scheduled_announcements
+                       WHERE status='queued' AND scheduled_at <= now()
+                       ORDER BY scheduled_at FOR UPDATE SKIP LOCKED LIMIT 20"""
+                )
+                for row in rows:
+                    job = await conn.fetchrow(
+                        """INSERT INTO broadcast_jobs(channel_id,source_message_id)
+                           VALUES($1,$2) ON CONFLICT(channel_id,source_message_id)
+                           DO UPDATE SET source_message_id=EXCLUDED.source_message_id
+                           RETURNING id""",
+                        row["source_chat_id"], row["source_message_id"],
+                    )
+                    await conn.execute(
+                        """UPDATE scheduled_announcements
+                           SET status='processing', broadcast_job_id=$2 WHERE id=$1""",
+                        row["id"], job["id"],
+                    )
+                return len(rows)
+
+    async def sync_scheduled_announcement_status(self) -> None:
+        await self.require_pool().execute(
+            """UPDATE scheduled_announcements s
+               SET status=CASE WHEN j.status='sent' THEN 'sent'
+                               WHEN j.status='failed' THEN 'failed'
+                               ELSE s.status END,
+                   sent_at=CASE WHEN j.status='sent' THEN COALESCE(s.sent_at,now()) ELSE s.sent_at END
+               FROM broadcast_jobs j
+               WHERE s.broadcast_job_id=j.id AND s.status='processing'
+                 AND j.status IN ('sent','failed')"""
+        )
+
+    async def add_feedback(self, user_id: int, rating: int, comment: str = "") -> int:
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO user_feedback(user_id,rating,comment)
+               VALUES($1,$2,$3) RETURNING id""",
+            user_id, rating, comment[:500] or None,
+        )
+        return int(row["id"])
+
+    async def dashboard_feedback(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,user_id,rating,category,comment,status,created_at
+               FROM user_feedback ORDER BY created_at DESC LIMIT $1""",
+            limit,
+        )
+        return [{"id": int(r["id"]), "user_id": int(r["user_id"]), "rating": int(r["rating"]),
+                 "category": r["category"], "comment": r["comment"], "status": r["status"],
+                 "created_at": r["created_at"].isoformat()} for r in rows]
+
+    async def maintenance_mode(self) -> bool:
+        value = await self.require_pool().fetchval(
+            "SELECT setting_value FROM bot_settings WHERE setting_key='maintenance_mode'"
+        )
+        return bool(value) if value is not None else False
+
+    async def set_maintenance_mode(self, enabled: bool, actor_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO bot_settings(setting_key,setting_value,updated_by,updated_at)
+               VALUES('maintenance_mode',to_jsonb($1::boolean),$2,now())
+               ON CONFLICT(setting_key) DO UPDATE
+               SET setting_value=EXCLUDED.setting_value, updated_by=EXCLUDED.updated_by, updated_at=now()""",
+            enabled, actor_id,
+        )
+
+    async def worker_heartbeat(self, worker_name: str, details: dict | None = None) -> None:
+        import json
+        await self.require_pool().execute(
+            """INSERT INTO worker_heartbeats(worker_name,last_seen_at,details)
+               VALUES($1,now(),$2::jsonb)
+               ON CONFLICT(worker_name) DO UPDATE
+               SET last_seen_at=now(), details=EXCLUDED.details""",
+            worker_name, json.dumps(details or {}),
+        )
+
     async def update_report_status(self, report_id: int, status: str) -> bool:
         result = await self.require_pool().execute(
             "UPDATE moderation_reports SET status=$2 WHERE id=$1 AND status='open'",
