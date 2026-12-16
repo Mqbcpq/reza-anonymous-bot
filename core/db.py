@@ -312,7 +312,8 @@ class Database:
             return False
         row = await self.require_pool().fetchrow(
             """INSERT INTO referrals(referrer_user_id,referred_user_id,source_code)
-               VALUES($1,$2,$3) ON CONFLICT(referred_user_id) DO NOTHING
+               SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM app_users WHERE user_id=$1)
+               ON CONFLICT(referred_user_id) DO NOTHING
                RETURNING id""",
             referrer_id, referred_id, source_code[:32],
         )
