@@ -75,6 +75,8 @@ async def run() -> None:
             "/admin_remove ID — حذف دسترسی مدیر\n"
             "/schedule — زمان‌بندی اطلاعیه با Reply و زمان ISO\n"
             "/feedback 1..5 — ثبت بازخورد\n"
+            "/poll question | option1 | option2 — نظرسنجی\n"
+            "/polls — وضعیت نظرسنجی‌ها\n"
             "/language fa|en — انتخاب زبان\n"
             "/stop — لغو ارسال پیام\n"
             "/price — مشاهده نرخ‌های بازار\n"
@@ -142,6 +144,36 @@ async def run() -> None:
         await db.ensure_user(message.from_user.id)
         await db.set_user_language(message.from_user.id, choice)
         await message.answer("زبان فارسی ذخیره شد." if choice == "fa" else "English preference saved. Some bot messages are still Persian during rollout.")
+
+    @dp.message(Command("poll"))
+    async def create_poll(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
+            return
+        parts = (message.text or "").partition(" ")[2].split("|")
+        if len(parts) < 3 or len(parts) > 11:
+            await message.answer("روش استفاده: /poll سوال | گزینه اول | گزینه دوم (۲ تا ۱۰ گزینه)")
+            return
+        question = parts[0].strip()
+        options = [item.strip() for item in parts[1:]]
+        if not question or len(question) > 300 or any(not item or len(item) > 100 for item in options):
+            await message.answer("سوال حداکثر ۳۰۰ و هر گزینه حداکثر ۱۰۰ نویسه باشد.")
+            return
+        poll_job_id = await db.enqueue_poll(message.from_user.id, question, options)
+        await db.add_audit(message.from_user.id, "poll_created")
+        await message.answer(
+            f"نظرسنجی ناشناس با شناسه {poll_job_id} در صف ارسال قرار گرفت. "
+            "برای کاربرانِ دریافت‌کننده اطلاعیه‌ها ارسال می‌شود."
+        )
+
+    @dp.message(Command("polls"))
+    async def list_polls(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor", "analyst"}:
+            return
+        items = await db.dashboard_polls()
+        await message.answer("\n".join(
+            f"#{item['id']} · {item['status']} · تحویل {item['delivered']}/{item['recipients']} · {item['question']}"
+            for item in items
+        ) or "نظرسنجی‌ای ثبت نشده است.")
 
     @dp.message(Command("feedback"))
     async def feedback(message: Message) -> None:
