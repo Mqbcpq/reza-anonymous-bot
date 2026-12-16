@@ -77,6 +77,13 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
                    WHERE id=$1""",
                 row["id"],
             )
+            await pool.execute(
+                """INSERT INTO notification_outbox(user_id,notification_type,payload,idempotency_key,status)
+                   VALUES($1,'announcement_delivered',jsonb_build_object('job_id',$2),
+                          'broadcast:' || $2::text || ':' || $1::text,'sent')
+                   ON CONFLICT(idempotency_key) DO NOTHING""",
+                row["recipient_user_id"], row["job_id"],
+            )
         except Exception as exc:
             # Keep only the exception class, never message text or Telegram payloads.
             code = type(exc).__name__[:40]
@@ -203,6 +210,13 @@ async def deliver_poll_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 10)
                 """UPDATE poll_deliveries SET status='sent',telegram_poll_id=$2,
                    attempts=attempts+1,updated_at=now() WHERE id=$1""",
                 row["id"], sent.poll.id,
+            )
+            await pool.execute(
+                """INSERT INTO notification_outbox(user_id,notification_type,payload,idempotency_key,status)
+                   VALUES($1,'poll_delivered',jsonb_build_object('poll_job_id',$2),
+                          'poll:' || $2::text || ':' || $1::text,'sent')
+                   ON CONFLICT(idempotency_key) DO NOTHING""",
+                row["recipient_user_id"], row["poll_job_id"],
             )
         except Exception as exc:
             code = type(exc).__name__[:40]
