@@ -46,3 +46,36 @@ def test_migration_runner_defaults_to_dry_run_and_uses_lock_and_transactions():
     assert "pg_advisory_lock" in runner
     assert "async with conn.transaction()" in runner
     assert "schema_migrations" in runner
+
+
+def test_poll_delivery_is_durable_anonymous_and_respects_opt_out():
+    migration = Path("migrations/008_poll_delivery.sql").read_text(encoding="utf-8")
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS poll_jobs" in migration
+    assert "CREATE TABLE IF NOT EXISTS poll_deliveries" in migration
+    assert "COALESCE(p.announcement_opt_out,FALSE)=FALSE" in worker
+    assert "bot.send_poll(" in worker
+    assert "is_anonymous=bool(row[\"is_anonymous\"])" in worker
+    assert 'Command("poll")' in bot
+    assert 'Command("polls")' in bot
+
+
+def test_multi_admin_delivery_has_explicit_updated_identity_notice():
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "identity_notice_v2_seen" in db
+    assert "active_admin_ids" in db
+    assert "مدیران پشتیبانی مجاز" in bot
+    assert "admin_message_delivery_failed" in bot
+    assert 'Command("admin_add")' in bot
+    assert 'Command("admin_remove")' in bot
+
+
+def test_dashboard_includes_operations_and_poll_widgets():
+    page = Path("dashboard/src/app/page.tsx").read_text(encoding="utf-8")
+    admin_api = Path("dashboard/src/server/admin-api.ts").read_text(encoding="utf-8")
+    assert 'getAdminData<{ items: Poll[] }>("polls")' in page
+    assert "نظرسنجی‌ها" in page
+    assert "سلامت سرویس‌ها" in page
+    assert '"polls"' in admin_api
