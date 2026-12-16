@@ -9,7 +9,7 @@ export async function GET(): Promise<Response> {
   if (!base || !token) return new Response("Admin API is not configured", { status: 503 });
 
   const upstream = await fetch(new URL("/admin/conversations/export.csv", base), {
-    headers: { Authorization: "Bearer " + token, Accept: "text/csv" },
+    headers: { Authorization: "Bearer " + token, "X-Admin-Email": session.user.email ?? "", Accept: "text/csv" },
     cache: "no-store",
     signal: AbortSignal.timeout(15000)
   });
