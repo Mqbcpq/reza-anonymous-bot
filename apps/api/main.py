@@ -279,6 +279,14 @@ async def admin_analytics(days: int = 30) -> dict:
         raise HTTPException(status_code=503, detail="Analytics are temporarily unavailable") from exc
 
 
+@app.get("/admin/automation", dependencies=[Depends(require_dashboard_admin)])
+async def admin_automation_rules() -> dict:
+    try:
+        return {"items": await db.list_automation_rules()}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Automation rules are temporarily unavailable") from exc
+
+
 @app.get("/admin/polls", dependencies=[Depends(require_dashboard_admin)])
 async def admin_polls(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
