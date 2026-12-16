@@ -555,6 +555,30 @@ class Database:
         )
         return int(row["id"])
 
+    async def dashboard_analytics(self, days: int = 30) -> dict:
+        if not 1 <= days <= 365:
+            raise ValueError("days must be between 1 and 365")
+        rows = await self.require_pool().fetch(
+            """SELECT date_trunc('day',created_at)::date AS day, count(*) AS conversations
+               FROM conversations
+               WHERE created_at >= now() - ($1::int * interval '1 day')
+               GROUP BY 1 ORDER BY 1""",
+            days,
+        )
+        totals = await self.require_pool().fetchrow(
+            """SELECT
+               (SELECT count(*) FROM conversations WHERE created_at >= now()-($1::int * interval '1 day')) AS conversations,
+               (SELECT count(*) FROM user_feedback WHERE created_at >= now()-($1::int * interval '1 day')) AS feedback,
+               (SELECT count(*) FROM scheduled_announcements WHERE created_at >= now()-($1::int * interval '1 day')) AS scheduled,
+               (SELECT count(*) FROM conversations WHERE status IN ('open','pending')) AS active_conversations""",
+            days,
+        )
+        return {
+            "days": days,
+            "totals": {key: int(totals[key]) for key in totals.keys()},
+            "daily": [{"date": row["day"].isoformat(), "conversations": int(row["conversations"])} for row in rows],
+        }
+
     async def dashboard_feedback(self, limit: int = 50) -> list[dict]:
         rows = await self.require_pool().fetch(
             """SELECT id,user_id,rating,category,comment,status,created_at
