@@ -32,6 +32,9 @@ async def run() -> None:
     @dp.message(CommandStart())
     async def start(message: Message) -> None:
         await db.ensure_user(message.from_user.id)
+        start_payload = (message.text or "").partition(" ")[2].strip()
+        if start_payload.startswith("ref_") and start_payload[4:].isdigit():
+            await db.record_referral(int(start_payload[4:]), message.from_user.id, start_payload[:32])
         # User identity is disclosed to the owner and any explicitly authorized support admins.
         if await db.admin_role(message.from_user.id):
             await message.answer(
@@ -73,12 +76,16 @@ async def run() -> None:
             "/admins — فهرست مدیران (فقط مالک)\n"
             "/admin_add ID role — افزودن مدیر\n"
             "/admin_remove ID — حذف دسترسی مدیر\n"
+            "/admin_notifications — اعلان‌های مدیران\n"
             "/admin_email ID email — اتصال حساب OAuth مدیر\n"
             "/schedule — زمان‌بندی اطلاعیه با Reply و زمان ISO\n"
             "/feedback 1..5 — ثبت بازخورد\n"
             "/poll question | option1 | option2 — نظرسنجی\n"
             "/polls — وضعیت نظرسنجی‌ها\n"
             "/language fa|en — انتخاب زبان\n"
+            "/profile — پروفایل و وضعیت درخواست‌ها\n"
+            "/referral — ساخت لینک دعوت اختصاصی\n"
+            "/notifications — مرکز اعلان‌ها\n"
             "/stop — لغو ارسال پیام\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
@@ -175,6 +182,76 @@ async def run() -> None:
             f"#{item['id']} · {item['status']} · تحویل {item['delivered']}/{item['recipients']} · {item['question']}"
             for item in items
         ) or "نظرسنجی‌ای ثبت نشده است.")
+
+    @dp.message(Command("reply_notifications"))
+    async def set_reply_notifications(message: Message) -> None:
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice not in {"on", "off"}:
+            await message.answer("روش استفاده: /reply_notifications on یا /reply_notifications off")
+            return
+        await db.ensure_user(message.from_user.id)
+        enabled = choice == "on"
+        await db.set_reply_notifications(message.from_user.id, enabled)
+        await message.answer("اعلان‌های پاسخ فعال شد." if enabled else "ثبت اعلان در مرکز اعلان‌ها غیرفعال شد؛ خود پاسخ تلگرامی همچنان به تو می‌رسد.")
+
+    @dp.message(Command("notifications"))
+    async def notifications(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice == "read":
+            count = await db.mark_notifications_read(message.from_user.id)
+            await message.answer(f"{count} اعلان به‌عنوان خوانده‌شده علامت خورد.")
+            return
+        items = await db.user_notifications(message.from_user.id)
+        labels = {"announcement_delivered": "اطلاعیه تحویل شد",
+                  "poll_delivered": "نظرسنجی ارسال شد",
+                  "support_reply": "پاسخ پشتیبانی دریافت شد"}
+        lines = [
+            f"{'✓' if item['read'] else '●'} {labels.get(item['type'], item['type'])} · {item['created_at']}"
+            for item in items
+        ]
+        await message.answer("\n".join(lines) + "\n\nبرای خوانده‌شدن همه: /notifications read" if lines else "اعلانی ثبت نشده است.")
+
+    @dp.message(Command("profile"))
+    async def profile(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        prefs = await db.get_user_preferences(message.from_user.id)
+        ticket = await db.user_latest_conversation(message.from_user.id)
+        referrals = await db.referral_count(message.from_user.id)
+        status = ticket["status"] if ticket else "بدون درخواست"
+        ref = ticket["public_ref"] if ticket else "—"
+        await message.answer(
+            f"پروفایل کاربری\nشناسه تلگرام: {message.from_user.id}\n"
+            f"زبان: {prefs['language']}\n"
+            f"اطلاعیه‌ها: {'خاموش' if prefs['announcement_opt_out'] else 'روشن'}\n"
+            f"اعلان پاسخ: {'روشن' if prefs['reply_notifications'] else 'خاموش'}\n"
+            f"آخرین درخواست: {ref} · {status}\n"
+            f"دعوت‌های ثبت‌شده: {referrals}"
+        )
+
+    @dp.message(Command("referral"))
+    async def referral_link(message: Message) -> None:
+        me = await bot.get_me()
+        if not me.username:
+            await message.answer("ساخت لینک دعوت فعلاً ممکن نیست.")
+            return
+        await message.answer(
+            f"لینک دعوت اختصاصی تو:\nhttps://t.me/{me.username}?start=ref_{message.from_user.id}\n"
+            "اگر کسی با این لینک ربات را Start کند، فقط شناسه دعوت‌کننده و دعوت‌شده برای آمار دعوت ثبت می‌شود."
+        )
+
+    @dp.message(Command("admin_notifications"))
+    async def admin_notifications(message: Message) -> None:
+        if not await db.admin_role(message.from_user.id):
+            return
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice == "read":
+            count = await db.mark_admin_notifications_read(message.from_user.id)
+            await message.answer(f"{count} اعلان مدیریتی خوانده‌شده علامت خورد.")
+            return
+        items = await db.list_admin_notifications(message.from_user.id)
+        lines = [f"{'✓' if item['read'] else '●'} {item['summary']} · {item['created_at']}" for item in items]
+        await message.answer("\n".join(lines) + "\n\nبرای خوانده‌شدن همه: /admin_notifications read" if lines else "اعلان مدیریتی ثبت نشده است.")
 
     @dp.message(Command("feedback"))
     async def feedback(message: Message) -> None:
@@ -392,7 +469,8 @@ async def run() -> None:
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ فقط فراداده‌ای مانند نوع پیام، زمان، "
             "وضعیت و شناسه پیگیری مکالمه نگهداری می‌شود. شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود. "
-            "دریافت اطلاعیه‌ها اختیاری است و با /announcements off غیرفعال می‌شود."
+            "دریافت اطلاعیه‌ها اختیاری است و با /announcements off غیرفعال می‌شود. بازخوردی که با /feedback می‌فرستی ذخیره می‌شود. " 
+            "آمار دعوت فقط با لینک اختیاری /referral و به‌صورت شناسه دعوت‌کننده/دعوت‌شده ثبت می‌شود."
         )
 
     @dp.message(Command("send"))
@@ -523,6 +601,12 @@ async def run() -> None:
             await db.mark_conversation_replied(
                 other_user_id, settings.admin_id, message.from_user.id
             )
+            recipient_preferences = await db.get_user_preferences(other_user_id)
+            if recipient_preferences["reply_notifications"]:
+                await db.add_notification(
+                    other_user_id, "support_reply", {"message_id": copied.message_id},
+                    f"reply:{copied.message_id}",
+                )
         except Exception:
             log.warning("anonymous_reply_failed")
             await message.reply("ارسال پاسخ انجام نشد؛ ممکن است مسیر پاسخ منقضی شده باشد.")
