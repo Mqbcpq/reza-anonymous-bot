@@ -16,7 +16,7 @@ def test_all_migrations_and_ultimate_database_workflows():
         support_admin_id = 2000000004
         try:
             versions = await db.require_pool().fetch("SELECT version FROM schema_migrations ORDER BY version")
-            assert len(versions) == 12
+            assert len(versions) == 13
 
             await db.ensure_owner_admin(owner_id, settings.admin_email)
             assert await db.admin_role(owner_id) == "owner"
@@ -76,7 +76,7 @@ def test_all_migrations_and_ultimate_database_workflows():
             assert await db.require_pool().fetchval(
                 "SELECT count(*) FROM worker_heartbeats WHERE worker_name='integration-test'"
             ) == 1
-            await db.set_maintenance_mode(True, owner_id)
+            assert await db.get_rate_limit() == 20\n            await db.set_rate_limit(33, owner_id)\n            assert await db.get_rate_limit() == 33\n            await db.set_maintenance_mode(True, owner_id)
             assert await db.maintenance_mode() is True
             await db.set_maintenance_mode(False, owner_id)
             assert await db.maintenance_mode() is False
