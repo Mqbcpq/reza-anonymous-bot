@@ -135,6 +135,88 @@ async def sync_scheduled_announcements(pool: asyncpg.Pool) -> None:
     )
 
 
+async def claim_poll_one(pool: asyncpg.Pool):
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            job = await conn.fetchrow(
+                """SELECT id FROM poll_jobs
+                   WHERE status='queued'
+                      OR (status='processing' AND updated_at < now()-interval '5 minutes')
+                   ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1"""
+            )
+            if not job:
+                return None
+            await conn.execute(
+                "UPDATE poll_jobs SET status='processing',updated_at=now() WHERE id=$1",
+                job["id"],
+            )
+            await conn.execute(
+                """INSERT INTO poll_deliveries(poll_job_id,recipient_user_id)
+                   SELECT $1,u.user_id FROM app_users u
+                   LEFT JOIN user_preferences p ON p.user_id=u.user_id
+                   WHERE COALESCE(p.announcement_opt_out,FALSE)=FALSE
+                   ON CONFLICT(poll_job_id,recipient_user_id) DO NOTHING""",
+                job["id"],
+            )
+            return int(job["id"])
+
+
+async def deliver_poll_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 10) -> bool:
+    import json
+    rows = await pool.fetch(
+        """SELECT d.id,d.poll_job_id,d.recipient_user_id,p.question,p.options,p.is_anonymous
+           FROM poll_deliveries d JOIN poll_jobs p ON p.id=d.poll_job_id
+           WHERE d.status='queued' AND p.status='processing'
+           ORDER BY d.id LIMIT $1""",
+        batch_size,
+    )
+    if not rows:
+        await pool.execute(
+            """UPDATE poll_jobs p
+               SET status=CASE WHEN EXISTS(
+                   SELECT 1 FROM poll_deliveries d WHERE d.poll_job_id=p.id AND d.status='failed'
+               ) THEN 'failed' ELSE 'sent' END,
+               sent_at=CASE WHEN NOT EXISTS(
+                   SELECT 1 FROM poll_deliveries d WHERE d.poll_job_id=p.id AND d.status='queued'
+               ) THEN now() ELSE sent_at END,
+               updated_at=now()
+               WHERE p.status='processing'
+               AND NOT EXISTS(
+                   SELECT 1 FROM poll_deliveries d WHERE d.poll_job_id=p.id AND d.status='queued'
+               )"""
+        )
+        return False
+
+    for row in rows:
+        try:
+            options = row["options"]
+            if isinstance(options, str):
+                options = json.loads(options)
+            sent = await bot.send_poll(
+                chat_id=row["recipient_user_id"],
+                question=row["question"],
+                options=options,
+                is_anonymous=bool(row["is_anonymous"]),
+                allows_multiple_answers=False,
+            )
+            await pool.execute(
+                """UPDATE poll_deliveries SET status='sent',telegram_poll_id=$2,
+                   attempts=attempts+1,updated_at=now() WHERE id=$1""",
+                row["id"], sent.poll.id,
+            )
+        except Exception as exc:
+            code = type(exc).__name__[:40]
+            await pool.execute(
+                """UPDATE poll_deliveries SET attempts=attempts+1,
+                   status=CASE WHEN attempts+1>=5 THEN 'failed' ELSE 'queued' END,
+                   last_error_code=$2,updated_at=now() WHERE id=$1""",
+                row["id"], code,
+            )
+            log.warning("poll_delivery_failed error_type=%s", code)
+        await asyncio.sleep(1.1)
+    return True
+
+
 async def run() -> None:
     settings = Settings()
     if settings.bot_token is None:
@@ -165,6 +247,10 @@ async def run() -> None:
                        VALUES('broadcast',now(),'{}'::jsonb)
                        ON CONFLICT(worker_name) DO UPDATE SET last_seen_at=now(),details=EXCLUDED.details"""
                 )
+                poll_job = await claim_poll_one(pool)
+                if poll_job:
+                    log.info("poll_job_claimed poll_job_id=%s", poll_job)
+                await deliver_poll_batch(pool, bot)
                 job = await claim_one(pool)
                 if job:
                     log.info("broadcast_job_claimed job_id=%s", job["id"])
