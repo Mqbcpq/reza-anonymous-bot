@@ -67,7 +67,7 @@ Never commit secrets or send them in chat.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
-- The Neon database remains the persistent store; migrations 001–005 were previously applied on the existing database; migrations 006–008 are new and must be applied separately before enabling the Ultimate Edition features in a deployed bot. No paid Render services are used.
+- The Neon database remains the persistent store. Before deploying this branch, verify a restorable backup and apply migrations 006–017 in order using the dry-run-first migration runner; the repository work has not applied these migrations to your production database. No paid Render services are used.
 
 
 
@@ -78,9 +78,9 @@ Never commit secrets or send them in chat.
 - See `dashboard/README.md` for environment variables and setup. Dashboard CI runs a separate Next.js production build.
 
 ## Current limitations before production
-- The dashboard currently authenticates one Google OAuth allowlisted email. Telegram bot RBAC supports owner, supervisor, support_agent and analyst roles; dashboard-side per-role enforcement and multiple OAuth identities remain unfinished. Identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. Admin API endpoints are bearer-token protected.
+- The dashboard supports a comma-separated Google OAuth allowlist (`ADMIN_EMAILS`, with `ADMIN_EMAIL` retained for compatibility), requires verified email, and maps the authenticated email to a Telegram admin record with server-side API role checks. Identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. Admin API endpoints require both the server-held bearer token and the mapped admin identity.
 - Favorites, price alerts, and chart history are not implemented yet. The moderation dashboard can now block the reported sender without exposing the encrypted sender ID to the browser.
-- Telegram/market provider end-to-end tests, database integration tests, and load tests are still required.
+- PostgreSQL migration and database integration tests run in CI. Telegram Bot API/media end-to-end tests, live market-provider verification, load tests, and a production security review are still required.
 - Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
 - The NerkhAra market adapter must be verified against live responses in the deployed environment.
 - The API and dashboard still need deployment and private environment secrets; production behavior and uptime have not yet been verified.
