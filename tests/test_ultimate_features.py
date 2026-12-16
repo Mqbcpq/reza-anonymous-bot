@@ -106,6 +106,7 @@ def test_dashboard_rbac_checks_identity_and_role():
     assert "require_dashboard_owner" in api
     assert "ADMIN_EMAILS" in auth
     assert '"X-Admin-Email": session.user.email ?? ""' in actions
+    assert actions.count("Authorization:") == actions.count("X-Admin-Email")
 
 
 def test_personal_data_export_and_erasure_cover_legacy_encrypted_routes():
