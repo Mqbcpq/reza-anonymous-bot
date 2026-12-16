@@ -396,7 +396,7 @@ class Database:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))",
-                    sender_id, recipient_id,
+                    str(sender_id), str(recipient_id),
                 )
                 row = await conn.fetchrow(
                     """SELECT id, public_ref FROM conversations
