@@ -314,6 +314,10 @@ async def run() -> None:
         # Recreate an expired/missing pending session automatically for opted-in users.
         if recipient_id is None:
             if not await db.consent(message.from_user.id, "anonymous"):
+                await message.answer(
+                    "برای ارسال پیام ناشناس، فقط یک‌بار رضایتت را فعال کن:",
+                    reply_markup=consent_keyboard(),
+                )
                 return
             recipient_id = settings.admin_id
             await db.set_pending_recipient(message.from_user.id, recipient_id)
