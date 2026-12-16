@@ -268,6 +268,17 @@ class Database:
             "reply_notifications": bool(row["reply_notifications"]),
         }
 
+    async def set_user_language(self, user_id: int, language: str) -> None:
+        if language not in {"fa", "en"}:
+            raise ValueError("Unsupported language")
+        await self.require_pool().execute(
+            """INSERT INTO user_preferences(user_id,language,updated_at)
+               VALUES($1,$2,now())
+               ON CONFLICT(user_id) DO UPDATE
+               SET language=EXCLUDED.language,updated_at=now()""",
+            user_id, language,
+        )
+
     async def set_announcement_opt_out(self, user_id: int, opted_out: bool) -> None:
         await self.require_pool().execute(
             """INSERT INTO user_preferences(user_id, announcement_opt_out, updated_at)
