@@ -783,6 +783,20 @@ class Database:
             chat_id, message_id,
         )
 
+    async def legacy_moderation_reports(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id,encrypted_reported_user_id FROM moderation_reports
+               WHERE reported_user_fingerprint IS NULL"""
+        )
+        return [{"id": int(r["id"]), "encrypted_reported_user_id": r["encrypted_reported_user_id"]}
+                for r in rows]
+
+    async def delete_legacy_moderation_report(self, report_id: int) -> None:
+        await self.require_pool().execute(
+            "DELETE FROM moderation_reports WHERE id=$1",
+            report_id,
+        )
+
     async def delete_legacy_route_v2(self, message_id: int) -> None:
         await self.require_pool().execute(
             "DELETE FROM reply_routes_v2 WHERE message_id=$1",
