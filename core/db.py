@@ -263,6 +263,10 @@ class Database:
         pool = self.require_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))",
+                    sender_id, recipient_id,
+                )
                 row = await conn.fetchrow(
                     """SELECT id, public_ref FROM conversations
                        WHERE sender_user_id=$1 AND recipient_user_id=$2
