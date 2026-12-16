@@ -613,7 +613,10 @@ class Database:
             """INSERT INTO scheduled_announcements
                (created_by,source_chat_id,source_message_id,scheduled_at)
                VALUES($1,$2,$3,$4)
-               ON CONFLICT(source_chat_id,source_message_id) DO NOTHING
+               ON CONFLICT(source_chat_id,source_message_id) DO UPDATE
+               SET created_by=EXCLUDED.created_by,scheduled_at=EXCLUDED.scheduled_at,
+                   status='queued',broadcast_job_id=NULL,sent_at=NULL,created_at=now()
+               WHERE scheduled_announcements.status='cancelled'
                RETURNING id""",
             creator_id, source_chat_id, source_message_id, scheduled_at,
         )
