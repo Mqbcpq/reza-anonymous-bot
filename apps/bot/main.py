@@ -159,6 +159,9 @@ async def run() -> None:
 
     @dp.message(Command("poll"))
     async def create_poll(message: Message) -> None:
+        if settings.staging_mode:
+            await message.answer("ارسال نظرسنجی در حالت آزمایشی غیرفعال است.")
+            return
         if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         parts = (message.text or "").partition(" ")[2].split("|")
@@ -437,6 +440,9 @@ async def run() -> None:
 
     @dp.message(Command("schedule"))
     async def schedule_announcement(message: Message) -> None:
+        if settings.staging_mode:
+            await message.answer("زمان‌بندی ارسال عمومی در حالت آزمایشی غیرفعال است.")
+            return
         if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         if message.chat.type != "private" or message.reply_to_message is None:
@@ -556,6 +562,9 @@ async def run() -> None:
 
     @dp.message(Command("send"))
     async def send_command(message: Message) -> None:
+        if settings.staging_mode and not await db.admin_role(message.from_user.id):
+            await message.answer("این نسخه در حالت آزمایشی است و ارسال پیام کاربران غیرفعال است.")
+            return
         await db.ensure_user(message.from_user.id)
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
@@ -568,6 +577,9 @@ async def run() -> None:
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
+        if settings.staging_mode:
+            await message.answer("ارسال عمومی در حالت آزمایشی غیرفعال است.")
+            return
         if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         if message.chat.type != "private":
@@ -702,6 +714,9 @@ async def run() -> None:
     @dp.message(F.chat.type == "private")
     async def anonymous_message(message: Message) -> None:
         if await db.admin_role(message.from_user.id):
+            return
+        if settings.staging_mode:
+            await message.answer("این ربات در حالت آزمایشی است و پیام کاربران عادی را ارسال نمی‌کند.")
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
