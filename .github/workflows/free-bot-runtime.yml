@@ -4,22 +4,19 @@ on:
   push:
     branches:
       - main
-  # Start a new 24-hour chain once per day. Four sequential jobs keep the bot
-  # alive for almost 24 hours, with a fresh hosted runner for each time slice.
   schedule:
-    - cron: "17 0 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 concurrency:
   group: reza-anonymous-bot-runtime
-  # Never cancel a healthy chain just because a schedule or push arrives.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  bot-1:
+  bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps: &bot_steps
+    timeout-minutes: 355
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -28,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Verify required secrets
-        env: &required_secrets
+        env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
@@ -46,21 +43,3 @@ jobs:
           RATE_LIMIT_PER_HOUR: "20"
           REPLY_ROUTE_TTL_DAYS: "7"
         run: python -m apps.service.github_actions
-
-  bot-2:
-    needs: bot-1
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps: *bot_steps
-
-  bot-3:
-    needs: bot-2
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps: *bot_steps
-
-  bot-4:
-    needs: bot-3
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps: *bot_steps
