@@ -13,7 +13,7 @@ type Feedback = { id: number; user_id: number; rating: number; category: string;
 type Analytics = { days: number; totals: Record<string, number>; daily: { date: string; conversations: number }[] };
 type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: boolean }[]; queues: Record<string, number> };
 type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
-type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
+type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };\ntype AdminAccount = { telegram_user_id: number; email: string | null; role: string; active: boolean; created_by: number | null; created_at: string };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -33,7 +33,7 @@ export default async function Home() {
   let analytics: Analytics | null = null;
   let health: WorkerHealth | null = null;
   let scheduled: Scheduled[] = [];
-  let polls: Poll[] = [];
+  let polls: Poll[] = [];\n  let admins: AdminAccount[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -62,7 +62,7 @@ export default async function Home() {
   }
 
   try {
-    const [feedbackData, analyticsData, healthData, scheduleData, pollData] = await Promise.all([
+    const [feedbackData, analyticsData, healthData, scheduleData, pollData, adminData] = await Promise.all([
       getAdminData<{ items: Feedback[] }>("feedback"),
       getAdminData<Analytics>("analytics"),
       getAdminData<WorkerHealth>("health"),
@@ -73,7 +73,7 @@ export default async function Home() {
     analytics = analyticsData;
     health = healthData;
     scheduled = scheduleData?.items ?? [];
-    polls = pollData?.items ?? [];
+    polls = pollData?.items ?? [];\n    admins = adminData?.items ?? [];
   } catch {
     // Operations widgets remain optional until migration 007 is applied.
   }
@@ -168,6 +168,13 @@ export default async function Home() {
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>سوال</th><th>وضعیت</th><th>تحویل موفق</th><th>ناموفق</th></tr></thead><tbody>
           {polls.map(poll => <tr key={poll.id}><td>{poll.id}</td><td>{poll.question}</td><td>{poll.status}</td><td>{poll.delivered}/{poll.recipients}</td><td>{poll.failed}</td></tr>)}
           {!polls.length && <tr><td colSpan={5}>نظرسنجی‌ای ثبت نشده است.</td></tr>}
+        </tbody></table></div>
+      </section>
+      <section className="panel"><h2>مدیران و سطح دسترسی</h2>
+        <p className="muted">مدیران تلگرام با نقش‌های محدودشده؛ حساب داشبورد فقط با ایمیل تأییدشده و ثبت‌شده قابل ورود است.</p>
+        <div className="table-wrap"><table><thead><tr><th>شناسه تلگرام</th><th>ایمیل داشبورد</th><th>نقش</th><th>وضعیت</th></tr></thead><tbody>
+          {admins.map(admin => <tr key={admin.telegram_user_id}><td>{admin.telegram_user_id}</td><td>{admin.email ?? "ثبت نشده"}</td><td>{admin.role}</td><td>{admin.active ? "فعال" : "غیرفعال"}</td></tr>)}
+          {!admins.length && <tr><td colSpan={4}>مدیری ثبت نشده است.</td></tr>}
         </tbody></table></div>
       </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
