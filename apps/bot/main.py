@@ -712,6 +712,15 @@ async def run() -> None:
     async def channel_post(message: Message) -> None:
         await db.enqueue_channel_post(message.chat.id, message.message_id)
 
+    async def bot_heartbeat() -> None:
+        while True:
+            try:
+                await db.worker_heartbeat("telegram_bot")
+            except Exception as exc:
+                log.warning("bot_heartbeat_failed error_type=%s", type(exc).__name__)
+            await asyncio.sleep(60)
+
+    heartbeat_task = asyncio.create_task(bot_heartbeat())
     try:
         await dp.start_polling(
             bot,
@@ -719,6 +728,8 @@ async def run() -> None:
             close_bot_session=True,
         )
     finally:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
         await market.close()
         await db.close()
 
