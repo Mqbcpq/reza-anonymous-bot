@@ -133,8 +133,8 @@ class ChannelStatusUpdate(BaseModel):
     enabled: bool
 
 
-@app.post("/admin/channels/{channel_id}/status", dependencies=[Depends(require_dashboard_supervisor)])
-async def update_channel_status(channel_id: int, payload: ChannelStatusUpdate) -> dict:
+@app.post("/admin/channels/{channel_id}/status")
+async def update_channel_status(channel_id: int, payload: ChannelStatusUpdate, admin: Annotated[dict, Depends(require_dashboard_supervisor)]) -> dict:
     if channel_id == 0:
         raise HTTPException(status_code=422, detail="Invalid channel id")
     try:
@@ -142,7 +142,7 @@ async def update_channel_status(channel_id: int, payload: ChannelStatusUpdate) -
             await db.register_channel(channel_id, True)
         else:
             await db.remove_channel(channel_id)
-        await db.add_audit(settings.admin_id, "broadcast_channel_enabled" if payload.enabled else "broadcast_channel_disabled")
+        await db.add_audit(admin["telegram_user_id"], "broadcast_channel_enabled" if payload.enabled else "broadcast_channel_disabled")
         return {"updated": True, "channel_id": channel_id, "enabled": payload.enabled}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Channel settings update failed") from exc
@@ -158,29 +158,29 @@ async def admin_users(limit: int = 50) -> dict:
         raise HTTPException(status_code=503, detail="User data is temporarily unavailable") from exc
 
 
-@app.post("/admin/users/{user_id}/block", dependencies=[Depends(require_dashboard_support)])
-async def block_admin_user(user_id: int) -> dict:
+@app.post("/admin/users/{user_id}/block")
+async def block_admin_user(user_id: int, admin: Annotated[dict, Depends(require_dashboard_support)]) -> dict:
     if user_id < 1:
         raise HTTPException(status_code=422, detail="Invalid user id")
-    if user_id == settings.admin_id:
-        raise HTTPException(status_code=409, detail="The configured admin account cannot be blocked here")
+    if await db.admin_role(user_id):
+        raise HTTPException(status_code=409, detail="An admin account cannot be blocked here")
     try:
         await db.block_user(user_id, "admin_moderation")
-        await db.add_audit(settings.admin_id, "admin_user_blocked")
+        await db.add_audit(admin["telegram_user_id"], "admin_user_blocked")
         return {"updated": True, "user_id": user_id, "blocked": True}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="User moderation is temporarily unavailable") from exc
 
 
-@app.post("/admin/users/{user_id}/unblock", dependencies=[Depends(require_dashboard_support)])
-async def unblock_admin_user(user_id: int) -> dict:
+@app.post("/admin/users/{user_id}/unblock")
+async def unblock_admin_user(user_id: int, admin: Annotated[dict, Depends(require_dashboard_support)]) -> dict:
     if user_id < 1:
         raise HTTPException(status_code=422, detail="Invalid user id")
     try:
         updated = await db.unblock_user(user_id)
         if not updated:
             raise HTTPException(status_code=404, detail="Blocked user not found")
-        await db.add_audit(settings.admin_id, "admin_user_unblocked")
+        await db.add_audit(admin["telegram_user_id"], "admin_user_unblocked")
         return {"updated": True, "user_id": user_id, "blocked": False}
     except HTTPException:
         raise
@@ -204,8 +204,8 @@ class ConversationUpdate(BaseModel):
     category: str | None = None
 
 
-@app.post("/admin/conversations/{public_ref}/update", dependencies=[Depends(require_dashboard_support)])
-async def update_admin_conversation(public_ref: str, payload: ConversationUpdate) -> dict:
+@app.post("/admin/conversations/{public_ref}/update")
+async def update_admin_conversation(public_ref: str, payload: ConversationUpdate, admin: Annotated[dict, Depends(require_dashboard_support)]) -> dict:
     if not public_ref.startswith("RZ-") or len(public_ref) > 16:
         raise HTTPException(status_code=422, detail="Invalid conversation reference")
     category = payload.category.strip() if payload.category is not None else None
@@ -217,7 +217,7 @@ async def update_admin_conversation(public_ref: str, payload: ConversationUpdate
         updated = await db.update_conversation(public_ref, payload.status, payload.priority, category)
         if not updated:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        await db.add_audit(settings.admin_id, "conversation_updated")
+        await db.add_audit(admin["telegram_user_id"], "conversation_updated")
         return {"updated": True, "public_ref": public_ref}
     except HTTPException:
         raise
@@ -341,8 +341,8 @@ class AdminEmailUpdate(BaseModel):
     email: str
 
 
-@app.post("/admin/admins/{telegram_user_id}/email", dependencies=[Depends(require_dashboard_owner)])
-async def update_admin_email(telegram_user_id: int, payload: AdminEmailUpdate) -> dict:
+@app.post("/admin/admins/{telegram_user_id}/email")
+async def update_admin_email(telegram_user_id: int, payload: AdminEmailUpdate, admin: Annotated[dict, Depends(require_dashboard_owner)]) -> dict:
     email = payload.email.strip().lower()
     if telegram_user_id < 1 or len(email) > 254 or "@" not in email:
         raise HTTPException(status_code=422, detail="Invalid admin identity")
@@ -350,7 +350,7 @@ async def update_admin_email(telegram_user_id: int, payload: AdminEmailUpdate) -
         updated = await db.set_admin_email(telegram_user_id, email)
         if not updated:
             raise HTTPException(status_code=404, detail="Active non-owner Telegram admin not found")
-        await db.add_audit(settings.admin_id, "admin_dashboard_email_updated")
+        await db.add_audit(admin["telegram_user_id"], "admin_dashboard_email_updated")
         return {"updated": True, "telegram_user_id": telegram_user_id}
     except HTTPException:
         raise
@@ -372,8 +372,8 @@ class ReportStatusUpdate(BaseModel):
     status: Literal["reviewed", "dismissed"]
 
 
-@app.post("/admin/moderation/reports/{report_id}/block-sender", dependencies=[Depends(require_dashboard_support)])
-async def block_reported_sender(report_id: int) -> dict:
+@app.post("/admin/moderation/reports/{report_id}/block-sender")
+async def block_reported_sender(report_id: int, admin: Annotated[dict, Depends(require_dashboard_support)]) -> dict:
     if report_id < 1:
         raise HTTPException(status_code=422, detail="Invalid report id")
     try:
