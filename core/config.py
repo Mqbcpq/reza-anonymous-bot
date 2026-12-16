@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     database_url: SecretStr
     encryption_key: SecretStr
     admin_id: int
+    admin_email: str | None = None
     redis_url: SecretStr | None = None
     webhook_secret: SecretStr | None = None
     dashboard_api_token: SecretStr | None = None
