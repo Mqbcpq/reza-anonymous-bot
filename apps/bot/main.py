@@ -64,6 +64,7 @@ async def run() -> None:
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
+            "/ticket — پیگیری آخرین درخواست\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
@@ -73,6 +74,23 @@ async def run() -> None:
         me = await bot.get_me()
         await message.answer(
             f"لینک عمومی دریافت پیام برای صاحب ربات:\nhttps://t.me/{me.username}"
+        )
+
+    @dp.message(Command("ticket"))
+    async def ticket_status(message: Message) -> None:
+        if message.from_user.id == settings.admin_id:
+            await message.answer("برای مشاهده فهرست مکالمه‌ها از پنل مدیریتی استفاده کن.")
+            return
+        item = await db.user_latest_conversation(message.from_user.id)
+        if item is None:
+            await message.answer("هنوز درخواستی ثبت نکرده‌ای. برای شروع، /send را بفرست.")
+            return
+        status_labels = {"open": "در انتظار بررسی", "pending": "در حال پیگیری",
+                         "resolved": "پاسخ داده شده", "closed": "بسته شده"}
+        await message.answer(
+            f"شناسه پیگیری: {item['public_ref']}\n"
+            f"وضعیت: {status_labels.get(item['status'], item['status'])}\n"
+            f"تعداد پیام‌های ثبت‌شده: {item['message_count']}"
         )
 
     @dp.message(Command("unsubscribe"))
@@ -106,7 +124,8 @@ async def run() -> None:
         await message.answer(
             "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری در صورت وجود، "
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
-            "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
+            "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ فقط فراداده‌ای مانند نوع پیام، زمان، "
+            "وضعیت و شناسه پیگیری مکالمه نگهداری می‌شود. شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود."
         )
 
@@ -280,6 +299,9 @@ async def run() -> None:
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
             )
+            ticket_ref = await db.record_inbound_conversation_message(
+                message.from_user.id, recipient_id, copied.message_id, message.content_type
+            )
             # Keep sender details compact and attached to the forwarded message.
             import html
 
@@ -291,7 +313,8 @@ async def run() -> None:
             )
             identity_text = (
                 f'👤 <a href="tg://user?id={message.from_user.id}">{display_name}</a>'
-                f"{username} · <code>{message.from_user.id}</code>"
+                f"{username} · <code>{message.from_user.id}</code>\n"
+                f"🎫 پیگیری: <code>{ticket_ref}</code>"
             )
             try:
                 await bot.send_message(
