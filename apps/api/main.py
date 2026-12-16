@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -25,6 +25,7 @@ bearer = HTTPBearer(auto_error=False)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.connect()
+    await db.ensure_owner_admin(settings.admin_id, settings.admin_email)
     try:
         yield
     finally:
@@ -37,13 +38,44 @@ app = FastAPI(title="Reza Anonymous Bot API", version="0.3.0", lifespan=lifespan
 
 async def require_dashboard_admin(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> None:
+    admin_email: Annotated[str | None, Header(alias="X-Admin-Email")] = None,
+) -> dict:
     expected = settings.dashboard_api_token
     if expected is None or not expected.get_secret_value():
         raise HTTPException(status_code=503, detail="Dashboard API authentication is not configured")
     supplied = credentials.credentials if credentials else ""
     if not hmac.compare_digest(supplied, expected.get_secret_value()):
         raise HTTPException(status_code=401, detail="Unauthorized")
+    if not admin_email or len(admin_email) > 254 or "@" not in admin_email:
+        raise HTTPException(status_code=401, detail="Dashboard identity is required")
+    admin = await db.dashboard_admin_by_email(admin_email)
+    if not admin:
+        raise HTTPException(status_code=403, detail="Dashboard admin is not authorized")
+    return admin
+
+
+async def require_dashboard_support(
+    admin: Annotated[dict, Depends(require_dashboard_admin)],
+) -> dict:
+    if admin["role"] not in {"owner", "supervisor", "support_agent"}:
+        raise HTTPException(status_code=403, detail="Insufficient admin role")
+    return admin
+
+
+async def require_dashboard_supervisor(
+    admin: Annotated[dict, Depends(require_dashboard_admin)],
+) -> dict:
+    if admin["role"] not in {"owner", "supervisor"}:
+        raise HTTPException(status_code=403, detail="Insufficient admin role")
+    return admin
+
+
+async def require_dashboard_owner(
+    admin: Annotated[dict, Depends(require_dashboard_admin)],
+) -> dict:
+    if admin["role"] != "owner":
+        raise HTTPException(status_code=403, detail="Owner role required")
+    return admin
 
 
 @app.get("/health")
@@ -96,7 +128,7 @@ class ChannelStatusUpdate(BaseModel):
     enabled: bool
 
 
-@app.post("/admin/channels/{channel_id}/status", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/channels/{channel_id}/status", dependencies=[Depends(require_dashboard_supervisor)])
 async def update_channel_status(channel_id: int, payload: ChannelStatusUpdate) -> dict:
     if channel_id == 0:
         raise HTTPException(status_code=422, detail="Invalid channel id")
@@ -121,7 +153,7 @@ async def admin_users(limit: int = 50) -> dict:
         raise HTTPException(status_code=503, detail="User data is temporarily unavailable") from exc
 
 
-@app.post("/admin/users/{user_id}/block", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/users/{user_id}/block", dependencies=[Depends(require_dashboard_support)])
 async def block_admin_user(user_id: int) -> dict:
     if user_id < 1:
         raise HTTPException(status_code=422, detail="Invalid user id")
@@ -135,7 +167,7 @@ async def block_admin_user(user_id: int) -> dict:
         raise HTTPException(status_code=503, detail="User moderation is temporarily unavailable") from exc
 
 
-@app.post("/admin/users/{user_id}/unblock", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/users/{user_id}/unblock", dependencies=[Depends(require_dashboard_support)])
 async def unblock_admin_user(user_id: int) -> dict:
     if user_id < 1:
         raise HTTPException(status_code=422, detail="Invalid user id")
@@ -167,7 +199,7 @@ class ConversationUpdate(BaseModel):
     category: str | None = None
 
 
-@app.post("/admin/conversations/{public_ref}/update", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/conversations/{public_ref}/update", dependencies=[Depends(require_dashboard_support)])
 async def update_admin_conversation(public_ref: str, payload: ConversationUpdate) -> dict:
     if not public_ref.startswith("RZ-") or len(public_ref) > 16:
         raise HTTPException(status_code=422, detail="Invalid conversation reference")
@@ -292,6 +324,35 @@ async def export_conversations_csv() -> StreamingResponse:
         raise HTTPException(status_code=503, detail="CSV export is temporarily unavailable") from exc
 
 
+@app.get("/admin/admins", dependencies=[Depends(require_dashboard_admin)])
+async def admin_accounts() -> dict:
+    try:
+        return {"items": await db.dashboard_admins()}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Admin roster is unavailable") from exc
+
+
+class AdminEmailUpdate(BaseModel):
+    email: str
+
+
+@app.post("/admin/admins/{telegram_user_id}/email", dependencies=[Depends(require_dashboard_owner)])
+async def update_admin_email(telegram_user_id: int, payload: AdminEmailUpdate) -> dict:
+    email = payload.email.strip().lower()
+    if telegram_user_id < 1 or len(email) > 254 or "@" not in email:
+        raise HTTPException(status_code=422, detail="Invalid admin identity")
+    try:
+        updated = await db.set_admin_email(telegram_user_id, email)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Active non-owner Telegram admin not found")
+        await db.add_audit(settings.admin_id, "admin_dashboard_email_updated")
+        return {"updated": True, "telegram_user_id": telegram_user_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Admin identity update failed") from exc
+
+
 @app.get("/admin/audit", dependencies=[Depends(require_dashboard_admin)])
 async def audit_events(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
@@ -306,7 +367,7 @@ class ReportStatusUpdate(BaseModel):
     status: Literal["reviewed", "dismissed"]
 
 
-@app.post("/admin/moderation/reports/{report_id}/block-sender", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/moderation/reports/{report_id}/block-sender", dependencies=[Depends(require_dashboard_support)])
 async def block_reported_sender(report_id: int) -> dict:
     if report_id < 1:
         raise HTTPException(status_code=422, detail="Invalid report id")
@@ -327,7 +388,7 @@ async def block_reported_sender(report_id: int) -> dict:
         raise HTTPException(status_code=503, detail="Could not apply moderation action") from exc
 
 
-@app.post("/admin/moderation/reports/{report_id}/status", dependencies=[Depends(require_dashboard_admin)])
+@app.post("/admin/moderation/reports/{report_id}/status", dependencies=[Depends(require_dashboard_support)])
 async def update_moderation_report(report_id: int, payload: ReportStatusUpdate) -> dict:
     if report_id < 1:
         raise HTTPException(status_code=422, detail="Invalid report id")
