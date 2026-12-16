@@ -42,8 +42,8 @@ jobs:
         run: |
           set +x
           mkdir -p "$RUNNER_TEMP/db-backup"
-          docker run --rm -v "$RUNNER_TEMP/db-backup:/backup" postgres:17 \
-            pg_dump "$BACKUP_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/database.dump
+          docker run --rm -e BACKUP_DATABASE_URL -v "$RUNNER_TEMP/db-backup:/backup" postgres:17 \
+            sh -c 'pg_dump "$BACKUP_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/database.dump'
           printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback \
             --passphrase-fd 0 --symmetric --cipher-algo AES256 \
             --output "$RUNNER_TEMP/db-backup/database.dump.gpg" "$RUNNER_TEMP/db-backup/database.dump"
