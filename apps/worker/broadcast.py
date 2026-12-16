@@ -349,6 +349,8 @@ async def run() -> None:
                     await pool.execute("DELETE FROM audit_events WHERE created_at < now()-interval '365 days'")
                     await pool.execute("DELETE FROM broadcast_deliveries WHERE updated_at < now()-interval '180 days'")
                     await pool.execute("DELETE FROM poll_deliveries WHERE updated_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM broadcast_jobs WHERE status IN ('sent','failed') AND created_at < now()-interval '180 days'")
+                    await pool.execute("DELETE FROM poll_jobs WHERE status IN ('sent','failed') AND created_at < now()-interval '180 days'")
                     await pool.execute("DELETE FROM scheduled_announcements WHERE status IN ('sent','failed','cancelled') AND created_at < now()-interval '180 days'")
                     last_retention_cleanup = now
                 if now - last_schedule_dispatch >= 15:
