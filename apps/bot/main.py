@@ -33,19 +33,19 @@ async def run() -> None:
     async def start(message: Message) -> None:
         await db.ensure_user(message.from_user.id)
         # This bot accepts anonymous messages for the configured owner only.
-        if message.from_user.id == settings.admin_id:
+        if await db.admin_role(message.from_user.id):
             await message.answer(
-                "پنل صاحب ربات فعال است. این ربات دیگر ناشناس نیست؛ فرستنده پیش از ارسال از نمایش اطلاعات عمومی حساب تلگرامش به تو مطلع می‌شود."
+                "دسترسی مدیریتی فعال است. این ربات ناشناس نیست؛ اطلاعات عمومی فرستنده برای صاحب ربات و مدیران پشتیبانی مجاز ارسال می‌شود."
             )
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
             return
-        await db.add_audit(message.from_user.id, "identity_notice_seen")
+        await db.add_audit(message.from_user.id, "identity_notice_v2_seen")
         await message.answer(
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
-            "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
-            "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
+            "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای صاحب ربات "
+            "و مدیران پشتیبانی مجاز ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
             "اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود؛ هر زمان بخواهید می‌توانید از تنظیمات خاموششان کنید.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
@@ -70,6 +70,9 @@ async def run() -> None:
             "/preferences — تنظیمات اعلان‌ها\n"
             "/announcements on|off — روشن/خاموش کردن اطلاعیه‌ها\n"
             "/saved — مدیریت پاسخ‌های آماده مدیر\n"
+            "/admins — فهرست مدیران (فقط مالک)\n"
+            "/admin_add ID role — افزودن مدیر\n"
+            "/admin_remove ID — حذف دسترسی مدیر\n"
             "/schedule — زمان‌بندی اطلاعیه با Reply و زمان ISO\n"
             "/feedback 1..5 — ثبت بازخورد\n"
             "/language fa|en — انتخاب زبان\n"
@@ -110,7 +113,7 @@ async def run() -> None:
 
     @dp.message(Command("ticket"))
     async def ticket_status(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
+        if await db.admin_role(message.from_user.id):
             await message.answer("برای مشاهده فهرست مکالمه‌ها از پنل مدیریتی استفاده کن.")
             return
         item = await db.user_latest_conversation(message.from_user.id)
@@ -154,9 +157,53 @@ async def run() -> None:
             f"بازخوردت با شناسه {feedback_id} ثبت شد. امتیاز و متنی که خودت فرستادی برای بهبود خدمات ذخیره می‌شود."
         )
 
+    @dp.message(Command("admins"))
+    async def list_admins(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) != "owner":
+            return
+        admins = await db.dashboard_admins()
+        await message.answer("\n".join(
+            f"{x['telegram_user_id']} · {x['role']} · {'فعال' if x['active'] else 'غیرفعال'}"
+            for x in admins
+        ) or "مدیری ثبت نشده است.")
+
+    @dp.message(Command("admin_add"))
+    async def add_admin_command(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) != "owner":
+            return
+        parts = (message.text or "").split()
+        if len(parts) != 3 or not parts[1].isdigit() or parts[2] not in {"supervisor", "support_agent", "analyst"}:
+            await message.answer("روش استفاده: /admin_add TELEGRAM_ID supervisor|support_agent|analyst")
+            return
+        admin_id = int(parts[1])
+        if admin_id <= 0 or admin_id == settings.admin_id:
+            await message.answer("شناسه مدیر نامعتبر است.")
+            return
+        await db.add_admin(admin_id, parts[2], message.from_user.id)
+        await db.add_audit(message.from_user.id, "admin_account_added")
+        try:
+            await bot.send_message(admin_id, f"دسترسی مدیریتی برای شما فعال شد. نقش: {parts[2]}")
+        except Exception:
+            await message.answer("مدیر ثبت شد؛ برای دریافت پیام‌ها باید ابتدا ربات را Start کند.")
+            return
+        await message.answer("مدیر با موفقیت اضافه شد.")
+
+    @dp.message(Command("admin_remove"))
+    async def remove_admin_command(message: Message) -> None:
+        if await db.admin_role(message.from_user.id) != "owner":
+            return
+        raw_id = (message.text or "").partition(" ")[2].strip()
+        if not raw_id.isdigit() or int(raw_id) == settings.admin_id:
+            await message.answer("شناسه مدیر نامعتبر است یا حذف مالک مجاز نیست.")
+            return
+        removed = await db.remove_admin(int(raw_id))
+        if removed:
+            await db.add_audit(message.from_user.id, "admin_account_removed")
+        await message.answer("دسترسی مدیر غیرفعال شد." if removed else "مدیر فعال پیدا نشد.")
+
     @dp.message(Command("saved"))
     async def saved_replies(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor", "support_agent"}:
             return
         payload = (message.text or "").partition(" ")[2].strip()
         if payload == "list" or not payload:
@@ -196,7 +243,7 @@ async def run() -> None:
 
     @dp.message(Command("schedule"))
     async def schedule_announcement(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         if message.chat.type != "private" or message.reply_to_message is None:
             await message.answer("روی پیام یا رسانه‌ای که می‌خواهی منتشر شود Reply کن و بنویس:\n/schedule 2026-12-20T18:00:00+03:30")
@@ -225,7 +272,7 @@ async def run() -> None:
 
     @dp.message(Command("schedule_list"))
     async def schedule_list(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         items = await db.list_scheduled_announcements()
         await message.answer("\n".join(
@@ -234,7 +281,7 @@ async def run() -> None:
 
     @dp.message(Command("schedule_cancel"))
     async def schedule_cancel(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         raw_id = (message.text or "").partition(" ")[2].strip()
         if not raw_id.isdigit():
@@ -245,7 +292,7 @@ async def run() -> None:
 
     @dp.message(Command("maintenance"))
     async def maintenance(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) != "owner":
             return
         choice = (message.text or "").partition(" ")[2].strip().lower()
         if choice not in {"on", "off", "status"}:
@@ -310,7 +357,7 @@ async def run() -> None:
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         if message.chat.type != "private":
             await message.answer("برای جلوگیری از ارسال اشتباه، این دستور را فقط در گفت‌وگوی خصوصی ربات اجرا کن.")
@@ -340,7 +387,7 @@ async def run() -> None:
 
     @dp.message(Command("addchannel"))
     async def add_channel(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         try:
             channel_id = int((message.text or "").split(maxsplit=1)[1])
@@ -353,7 +400,7 @@ async def run() -> None:
 
     @dp.message(Command("removechannel"))
     async def remove_channel(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if await db.admin_role(message.from_user.id) not in {"owner", "supervisor"}:
             return
         try:
             channel_id = int((message.text or "").split(maxsplit=1)[1])
@@ -404,7 +451,7 @@ async def run() -> None:
     async def reply_to_anonymous(message: Message) -> None:
         # Only the bot owner may use Reply to choose which anonymous sender receives a response.
         # Replies from other users are treated as ordinary anonymous messages by the next handler.
-        if message.from_user.id != settings.admin_id:
+        if not await db.admin_role(message.from_user.id):
             raise SkipHandler
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
@@ -422,7 +469,7 @@ async def run() -> None:
                 settings.reply_route_ttl_days,
             )
             await db.mark_conversation_replied(
-                other_user_id, message.from_user.id, message.from_user.id
+                other_user_id, settings.admin_id, message.from_user.id
             )
         except Exception:
             log.warning("anonymous_reply_failed")
@@ -431,7 +478,7 @@ async def run() -> None:
 
     @dp.message(F.chat.type == "private")
     async def anonymous_message(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
+        if await db.admin_role(message.from_user.id):
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
@@ -496,6 +543,23 @@ async def run() -> None:
                     parse_mode="HTML",
                     reply_to_message_id=copied.message_id,
                 )
+                for extra_admin_id in await db.active_admin_ids():
+                    if extra_admin_id == settings.admin_id:
+                        continue
+                    extra_copy = await bot.copy_message(
+                        chat_id=extra_admin_id,
+                        from_chat_id=message.chat.id,
+                        message_id=message.message_id,
+                    )
+                    await db.save_route(
+                        extra_admin_id, extra_copy.message_id,
+                        cipher.encrypt_user_id(message.from_user.id),
+                        settings.reply_route_ttl_days,
+                    )
+                    await bot.send_message(
+                        extra_admin_id, identity_text, parse_mode="HTML",
+                        reply_to_message_id=extra_copy.message_id,
+                    )
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
             # Successful delivery stays silent to the sender.
