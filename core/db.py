@@ -1,4 +1,5 @@
 import asyncpg
+from urllib.parse import urlsplit
 from core.config import Settings
 
 
@@ -8,9 +9,12 @@ class Database:
         self.pool: asyncpg.Pool | None = None
 
     async def connect(self) -> None:
+        database_url = self.settings.database_url.get_secret_value()
+        host = urlsplit(database_url).hostname
+        ssl = None if host in {"localhost", "127.0.0.1"} else "require"
         self.pool = await asyncpg.create_pool(
-            self.settings.database_url.get_secret_value(),
-            min_size=1, max_size=5, command_timeout=15, ssl="require",
+            database_url,
+            min_size=1, max_size=5, command_timeout=15, ssl=ssl,
         )
 
     async def close(self) -> None:
