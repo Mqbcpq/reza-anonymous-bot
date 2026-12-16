@@ -136,7 +136,7 @@ async def run() -> None:
             await message.answer(
                 "برای ارسال اطلاعیه، ابتدا پیام یا رسانه موردنظر را برای ربات بفرست، "
                 "سپس روی همان پیام Reply کن و /broadcast را ارسال کن. "
-                "اطلاعیه فقط برای کاربرانی ارسال می‌شود که دریافت اطلاعیه را فعال کرده‌اند."
+                "اطلاعیه برای همه کاربران ثبت‌شده ارسال می‌شود، مگر کسانی که /unsubscribe زده باشند."
             )
             return
         confirmation = (message.text or "").partition(" ")[2].strip().lower()
@@ -151,7 +151,7 @@ async def run() -> None:
         )
         if queued:
             await db.add_audit(message.from_user.id, "admin_broadcast_queued")
-            await message.answer("اطلاعیه در صف ارسال قرار گرفت و فقط به کاربران دارای رضایت فعال ارسال می‌شود.")
+            await message.answer("اطلاعیه در صف ارسال قرار گرفت و برای همه کاربران ثبت‌شده ارسال می‌شود؛ کاربران لغو‌عضویت‌کرده مستثنا هستند.")
         else:
             await message.answer("این پیام قبلاً برای ارسال ثبت شده است.")
 
