@@ -404,14 +404,35 @@ class Database:
             for r in rows
         ]
 
-    async def ensure_owner_admin(self, telegram_user_id: int) -> None:
+    async def ensure_owner_admin(self, telegram_user_id: int, email: str | None = None) -> None:
         await self.require_pool().execute(
-            """INSERT INTO admin_accounts(telegram_user_id, role)
-               VALUES($1,'owner')
-               ON CONFLICT(telegram_user_id) DO UPDATE SET role='owner', active=TRUE,
-                 updated_at=now()""",
-            telegram_user_id,
+            """INSERT INTO admin_accounts(telegram_user_id,email,role)
+               VALUES($1,$2,'owner')
+               ON CONFLICT(telegram_user_id) DO UPDATE SET
+                 email=COALESCE(EXCLUDED.email,admin_accounts.email),
+                 role='owner',active=TRUE,updated_at=now()""",
+            telegram_user_id, email.lower().strip() if email else None,
         )
+
+    async def dashboard_admin_by_email(self, email: str) -> dict | None:
+        row = await self.require_pool().fetchrow(
+            """SELECT telegram_user_id,email,role,active FROM admin_accounts
+               WHERE lower(email)=lower($1) AND active=TRUE""",
+            email.strip(),
+        )
+        if row is None:
+            return None
+        return {"telegram_user_id": int(row["telegram_user_id"]),
+                "email": row["email"], "role": row["role"], "active": bool(row["active"])}
+
+    async def set_admin_email(self, telegram_user_id: int, email: str) -> bool:
+        row = await self.require_pool().fetchrow(
+            """UPDATE admin_accounts SET email=$2,updated_at=now()
+               WHERE telegram_user_id=$1 AND active=TRUE AND role<>'owner'
+               RETURNING telegram_user_id""",
+            telegram_user_id, email.strip().lower(),
+        )
+        return row is not None
 
     async def active_admin_ids(self) -> list[int]:
         rows = await self.require_pool().fetch(
