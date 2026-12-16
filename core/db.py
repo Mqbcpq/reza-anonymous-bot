@@ -71,13 +71,19 @@ class Database:
                VALUES($1,$2,$3)""", sender_fingerprint, recipient_fingerprint, route_id,
         )
 
-    async def save_route(self, chat_id: int, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
+    async def save_route(
+        self, chat_id: int, message_id: int, encrypted_sender: str,
+        ttl_days: int, sender_fingerprint: str | None = None,
+    ) -> None:
         await self.require_pool().execute(
-            """INSERT INTO reply_routes_v3(chat_id, message_id, encrypted_sender_id, expires_at)
-               VALUES($1,$2,$3,now()+($4 * interval '1 day'))
-               ON CONFLICT(chat_id, message_id) DO UPDATE
-               SET encrypted_sender_id=EXCLUDED.encrypted_sender_id, expires_at=EXCLUDED.expires_at""",
-            chat_id, message_id, encrypted_sender, ttl_days,
+            """INSERT INTO reply_routes_v3
+               (chat_id,message_id,encrypted_sender_id,expires_at,sender_fingerprint)
+               VALUES($1,$2,$3,now()+($4 * interval '1 day'),$5)
+               ON CONFLICT(chat_id,message_id) DO UPDATE
+               SET encrypted_sender_id=EXCLUDED.encrypted_sender_id,
+                   expires_at=EXCLUDED.expires_at,
+                   sender_fingerprint=EXCLUDED.sender_fingerprint""",
+            chat_id, message_id, encrypted_sender, ttl_days, sender_fingerprint,
         )
 
     async def get_route(self, chat_id: int, message_id: int) -> str | None:
@@ -163,11 +169,15 @@ class Database:
             user_id, reason[:40],
         )
 
-    async def add_report(self, reporter_id: int, encrypted_reported_user: str, route_message_id: int) -> int:
+    async def add_report(
+        self, reporter_id: int, encrypted_reported_user: str, route_message_id: int,
+        reported_user_fingerprint: str | None = None,
+    ) -> int:
         row = await self.require_pool().fetchrow(
-            """INSERT INTO moderation_reports(reporter_user_id, encrypted_reported_user_id, route_message_id)
-               VALUES($1,$2,$3) RETURNING id""",
-            reporter_id, encrypted_reported_user, route_message_id,
+            """INSERT INTO moderation_reports
+               (reporter_user_id,encrypted_reported_user_id,route_message_id,reported_user_fingerprint)
+               VALUES($1,$2,$3,$4) RETURNING id""",
+            reporter_id, encrypted_reported_user, route_message_id, reported_user_fingerprint,
         )
         return int(row["id"])
 
@@ -751,6 +761,105 @@ class Database:
                SET last_seen_at=now(), details=EXCLUDED.details""",
             worker_name, json.dumps(details or {}),
         )
+
+    async def legacy_reply_routes_v3(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT chat_id,message_id,encrypted_sender_id FROM reply_routes_v3
+               WHERE sender_fingerprint IS NULL"""
+        )
+        return [{"chat_id": int(r["chat_id"]), "message_id": int(r["message_id"]),
+                 "encrypted_sender_id": r["encrypted_sender_id"]} for r in rows]
+
+    async def legacy_reply_routes_v2(self) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            "SELECT message_id,encrypted_sender_id FROM reply_routes_v2"
+        )
+        return [{"message_id": int(r["message_id"]), "encrypted_sender_id": r["encrypted_sender_id"]}
+                for r in rows]
+
+    async def delete_legacy_route_v3(self, chat_id: int, message_id: int) -> None:
+        await self.require_pool().execute(
+            "DELETE FROM reply_routes_v3 WHERE chat_id=$1 AND message_id=$2",
+            chat_id, message_id,
+        )
+
+    async def delete_legacy_route_v2(self, message_id: int) -> None:
+        await self.require_pool().execute(
+            "DELETE FROM reply_routes_v2 WHERE message_id=$1",
+            message_id,
+        )
+
+    async def export_user_data(self, user_id: int) -> dict:
+        pool = self.require_pool()
+        user = await pool.fetchrow(
+            "SELECT user_id,created_at,last_seen_at FROM app_users WHERE user_id=$1", user_id
+        )
+        if user is None:
+            return {"user_id": user_id, "account": None}
+        prefs = await self.get_user_preferences(user_id)
+        conversations = await pool.fetch(
+            """SELECT public_ref,status,category,priority,message_count,created_at,updated_at
+               FROM conversations WHERE sender_user_id=$1 ORDER BY created_at""",
+            user_id,
+        )
+        feedback = await pool.fetch(
+            """SELECT rating,category,comment,status,created_at FROM user_feedback
+               WHERE user_id=$1 ORDER BY created_at""",
+            user_id,
+        )
+        referrals = await pool.fetch(
+            """SELECT source_code,created_at FROM referrals
+               WHERE referrer_user_id=$1 ORDER BY created_at""",
+            user_id,
+        )
+        notifications = await self.user_notifications(user_id, 100)
+        return {
+            "user_id": user_id,
+            "account": {"created_at": user["created_at"].isoformat(),
+                        "last_seen_at": user["last_seen_at"].isoformat()},
+            "preferences": prefs,
+            "conversations": [{"ticket": r["public_ref"], "status": r["status"],
+                               "category": r["category"], "priority": r["priority"],
+                               "message_count": int(r["message_count"]),
+                               "created_at": r["created_at"].isoformat(),
+                               "updated_at": r["updated_at"].isoformat()} for r in conversations],
+            "feedback": [{"rating": int(r["rating"]), "category": r["category"],
+                          "comment": r["comment"], "status": r["status"],
+                          "created_at": r["created_at"].isoformat()} for r in feedback],
+            "referrals": [{"source_code": r["source_code"], "created_at": r["created_at"].isoformat()}
+                          for r in referrals],
+            "notifications": notifications,
+            "message_content_note": "Message bodies and media are not stored by this service.",
+        }
+
+    async def erase_user_data(self, user_id: int, fingerprint: str) -> bool:
+        pool = self.require_pool()
+        if await self.admin_role(user_id):
+            return False
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "DELETE FROM reply_routes_v3 WHERE chat_id=$1 OR sender_fingerprint=$2",
+                    user_id, fingerprint,
+                )
+                await conn.execute(
+                    """DELETE FROM message_events
+                       WHERE sender_fingerprint=$1 OR recipient_fingerprint=$1""",
+                    fingerprint,
+                )
+                await conn.execute("DELETE FROM pending_recipients WHERE sender_user_id=$1", user_id)
+                await conn.execute("DELETE FROM user_blocks WHERE user_id=$1", user_id)
+                await conn.execute("DELETE FROM consent_records WHERE user_id=$1", user_id)
+                await conn.execute("DELETE FROM audit_events WHERE actor_user_id=$1", user_id)
+                await conn.execute(
+                    """DELETE FROM moderation_reports
+                       WHERE reporter_user_id=$1 OR reported_user_fingerprint=$2""",
+                    user_id, fingerprint,
+                )
+                await conn.execute("DELETE FROM broadcast_deliveries WHERE recipient_user_id=$1", user_id)
+                await conn.execute("DELETE FROM poll_deliveries WHERE recipient_user_id=$1", user_id)
+                await conn.execute("DELETE FROM app_users WHERE user_id=$1", user_id)
+                return True
 
     async def update_report_status(self, report_id: int, status: str) -> bool:
         result = await self.require_pool().execute(
