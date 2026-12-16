@@ -497,22 +497,49 @@ class Database:
         )
         return row is not None
 
-    async def dashboard_conversations(self, limit: int = 50, status: str | None = None) -> list[dict]:
+    async def dashboard_conversations(
+        self, limit: int = 50, status: str | None = None, query: str | None = None,
+        priority: str | None = None, category: str | None = None,
+    ) -> list[dict]:
         rows = await self.require_pool().fetch(
-            """SELECT public_ref,sender_user_id,status,category,priority,message_count,
+            """SELECT public_ref,sender_user_id,status,category,priority,assigned_admin_id,message_count,
                       created_at,updated_at,last_message_at
                FROM conversations
                WHERE ($2::text IS NULL OR status=$2)
+                 AND ($3::text IS NULL OR public_ref ILIKE '%' || $3 || '%'
+                      OR sender_user_id::text LIKE '%' || $3 || '%')
+                 AND ($4::text IS NULL OR priority=$4)
+                 AND ($5::text IS NULL OR category ILIKE '%' || $5 || '%')
                ORDER BY updated_at DESC LIMIT $1""",
-            limit, status,
+            limit, status, query, priority, category,
         )
         return [
             {"public_ref": r["public_ref"], "sender_user_id": int(r["sender_user_id"]),
              "status": r["status"], "category": r["category"], "priority": r["priority"],
+             "assigned_admin_id": int(r["assigned_admin_id"]) if r["assigned_admin_id"] is not None else None,
              "message_count": int(r["message_count"]), "created_at": r["created_at"].isoformat(),
              "updated_at": r["updated_at"].isoformat(), "last_message_at": r["last_message_at"].isoformat()}
             for r in rows
         ]
+
+    async def assign_conversation(self, public_ref: str, admin_id: int, actor_id: int) -> bool:
+        if await self.admin_role(admin_id) not in {"owner", "supervisor", "support_agent"}:
+            return False
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """UPDATE conversations SET assigned_admin_id=$2,updated_at=now()
+                       WHERE public_ref=$1 RETURNING id""",
+                    public_ref, admin_id,
+                )
+                if row is None:
+                    return False
+                await conn.execute(
+                    """INSERT INTO conversation_events(conversation_id,event_type,actor_user_id)
+                       VALUES($1,'assigned',$2)""",
+                    row["id"], actor_id,
+                )
+                return True
 
     async def ensure_owner_admin(self, telegram_user_id: int, email: str | None = None) -> None:
         await self.require_pool().execute(
