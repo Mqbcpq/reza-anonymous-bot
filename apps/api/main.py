@@ -1,10 +1,13 @@
+import csv
 import hmac
+import io
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from pydantic import BaseModel
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.config import Settings
@@ -193,6 +196,90 @@ async def admin_conversations(limit: int = 50, status: Literal["open", "pending"
         return {"items": await db.dashboard_conversations(limit, status)}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Conversation data is temporarily unavailable") from exc
+
+
+@app.get("/admin/analytics", dependencies=[Depends(require_dashboard_admin)])
+async def admin_analytics(days: int = 30) -> dict:
+    if not 1 <= days <= 365:
+        raise HTTPException(status_code=422, detail="days must be between 1 and 365")
+    try:
+        return await db.dashboard_analytics(days)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Analytics are temporarily unavailable") from exc
+
+
+@app.get("/admin/feedback", dependencies=[Depends(require_dashboard_admin)])
+async def admin_feedback(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_feedback(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Feedback is temporarily unavailable") from exc
+
+
+@app.get("/admin/scheduled-announcements", dependencies=[Depends(require_dashboard_admin)])
+async def admin_scheduled_announcements(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.list_scheduled_announcements(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Schedule data is temporarily unavailable") from exc
+
+
+@app.get("/admin/health", dependencies=[Depends(require_dashboard_admin)])
+async def admin_health() -> dict:
+    try:
+        pool = db.require_pool()
+        workers = await pool.fetch(
+            """SELECT worker_name,last_seen_at,
+               (last_seen_at > now()-interval '15 minutes') AS healthy
+               FROM worker_heartbeats ORDER BY worker_name"""
+        )
+        queues = await pool.fetchrow(
+            """SELECT
+               (SELECT count(*) FROM broadcast_jobs WHERE status='queued') AS queued_broadcasts,
+               (SELECT count(*) FROM broadcast_jobs WHERE status='processing') AS processing_broadcasts,
+               (SELECT count(*) FROM broadcast_jobs WHERE status='failed') AS failed_broadcasts,
+               (SELECT count(*) FROM notification_outbox WHERE status='queued') AS queued_notifications"""
+        )
+        return {
+            "workers": [{"name": r["worker_name"], "last_seen_at": r["last_seen_at"].isoformat(),
+                         "healthy": bool(r["healthy"])} for r in workers],
+            "queues": {key: int(queues[key]) for key in queues.keys()},
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Health data is temporarily unavailable") from exc
+
+
+@app.get("/admin/conversations/export.csv", dependencies=[Depends(require_dashboard_admin)])
+async def export_conversations_csv() -> StreamingResponse:
+    try:
+        rows = await db.dashboard_conversations(limit=10000)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["ticket_ref", "sender_user_id", "status", "category", "priority",
+                         "message_count", "created_at", "updated_at", "last_message_at"])
+        for row in rows:
+            values = [row["public_ref"], row["sender_user_id"], row["status"], row["category"],
+                      row["priority"], row["message_count"], row["created_at"],
+                      row["updated_at"], row["last_message_at"]]
+            safe = []
+            for value in values:
+                if isinstance(value, str) and value[:1] in {"=", "+", "-", "@", "\t", "\r"}:
+                    value = "'" + value
+                safe.append(value)
+            writer.writerow(safe)
+        output.seek(0)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="conversations.csv"',
+                     "Cache-Control": "no-store"},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="CSV export is temporarily unavailable") from exc
 
 
 @app.get("/admin/audit", dependencies=[Depends(require_dashboard_admin)])
