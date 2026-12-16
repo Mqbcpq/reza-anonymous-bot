@@ -1,0 +1,22 @@
+services:
+  - type: worker
+    name: reza-anonymous-telegram-bot
+    runtime: python
+    plan: starter
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m apps.service.render_worker
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: RATE_LIMIT_PER_HOUR
+        value: "20"
+      - key: REPLY_ROUTE_TTL_DAYS
+        value: "7"
