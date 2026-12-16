@@ -1,11 +1,12 @@
 import asyncio
 import logging
+import json
 from datetime import datetime, timezone
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, Message
 from pydantic import ValidationError
 
 from core.config import Settings
@@ -84,6 +85,8 @@ async def run() -> None:
             "/polls — وضعیت نظرسنجی‌ها\n"
             "/language fa|en — انتخاب زبان\n"
             "/profile — پروفایل و وضعیت درخواست‌ها\n"
+            "/data_export — دریافت نسخه اطلاعات ذخیره‌شده\n"
+            "/delete_data — درخواست حذف اطلاعات شخصی\n"
             "/referral — ساخت لینک دعوت اختصاصی\n"
             "/notifications — مرکز اعلان‌ها\n"
             "/stop — لغو ارسال پیام\n"
@@ -229,6 +232,62 @@ async def run() -> None:
             f"آخرین درخواست: {ref} · {status}\n"
             f"دعوت‌های ثبت‌شده: {referrals}"
         )
+
+    @dp.message(Command("data_export"))
+    async def data_export(message: Message) -> None:
+        await db.ensure_user(message.from_user.id)
+        try:
+            data = await db.export_user_data(message.from_user.id)
+            payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+            await message.answer_document(
+                BufferedInputFile(payload, filename="my-telegram-bot-data.json"),
+                caption="نسخه اطلاعات فراداده‌ای ثبت‌شده برای حساب تو. متن و رسانه پیام‌ها در دیتابیس این سرویس ذخیره نمی‌شود.",
+            )
+        except Exception as exc:
+            log.warning("user_data_export_failed error_type=%s", type(exc).__name__)
+            await message.answer("تهیه خروجی اطلاعات فعلاً انجام نشد؛ کمی بعد دوباره تلاش کن.")
+
+    @dp.message(Command("delete_data"))
+    async def delete_user_data(message: Message) -> None:
+        choice = (message.text or "").partition(" ")[2].strip().lower()
+        if choice != "confirm":
+            await message.answer(
+                "این کار حساب ثبت‌شده، تنظیمات، درخواست‌ها، بازخوردها، اعلان‌ها و مسیرهای پاسخ مرتبط با حسابت را حذف می‌کند. "
+                "برای تأیید نهایی بنویس: /delete_data confirm"
+            )
+            return
+        user_id = message.from_user.id
+        if await db.admin_role(user_id):
+            await message.answer("حذف اطلاعات حساب مدیر از این مسیر مجاز نیست.")
+            return
+        fingerprint = cipher.fingerprint(user_id)
+        try:
+            for route in await db.legacy_reply_routes_v3():
+                try:
+                    if cipher.decrypt_user_id(route["encrypted_sender_id"]) == user_id:
+                        await db.delete_legacy_route_v3(route["chat_id"], route["message_id"])
+                except Exception:
+                    continue
+            for route in await db.legacy_reply_routes_v2():
+                try:
+                    if cipher.decrypt_user_id(route["encrypted_sender_id"]) == user_id:
+                        await db.delete_legacy_route_v2(route["message_id"])
+                except Exception:
+                    continue
+            for report in await db.legacy_moderation_reports():
+                try:
+                    if cipher.decrypt_user_id(report["encrypted_reported_user_id"]) == user_id:
+                        await db.delete_legacy_moderation_report(report["id"])
+                except Exception:
+                    continue
+            erased = await db.erase_user_data(user_id, fingerprint)
+            if erased:
+                await message.answer("اطلاعات ثبت‌شده و مسیرهای پاسخ قابل‌شناسایی حساب تو حذف شدند. اگر حساب را دوباره استفاده کنی، ثبت‌نام تازه‌ای ایجاد می‌شود.")
+            else:
+                await message.answer("درخواست حذف انجام نشد.")
+        except Exception as exc:
+            log.warning("user_data_erasure_failed error_type=%s", type(exc).__name__)
+            await message.answer("حذف کامل اطلاعات فعلاً انجام نشد؛ هیچ موفقیتی اعلام نمی‌کنم. لطفاً بعداً دوباره تلاش کن.")
 
     @dp.message(Command("referral"))
     async def referral_link(message: Message) -> None:
@@ -471,7 +530,7 @@ async def run() -> None:
             "وضعیت و شناسه پیگیری مکالمه نگهداری می‌شود. شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود. "
             "دریافت اطلاعیه‌ها اختیاری است و با /announcements off غیرفعال می‌شود. بازخوردی که با /feedback می‌فرستی ذخیره می‌شود. " 
-            "آمار دعوت فقط با لینک اختیاری /referral و به‌صورت شناسه دعوت‌کننده/دعوت‌شده ثبت می‌شود."
+            "آمار دعوت فقط با لینک اختیاری /referral و به‌صورت شناسه دعوت‌کننده/دعوت‌شده ثبت می‌شود. با /data_export می‌توانی نسخه اطلاعاتت را بگیری و با /delete_data درخواست حذف بدهی."
         )
 
     @dp.message(Command("send"))
@@ -569,8 +628,10 @@ async def run() -> None:
             await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
             return
         try:
+            reported_user_id = cipher.decrypt_user_id(route)
             report_id = await db.add_report(
-                message.from_user.id, route, message.reply_to_message.message_id
+                message.from_user.id, route, message.reply_to_message.message_id,
+                cipher.fingerprint(reported_user_id),
             )
             await db.add_audit(message.from_user.id, "anonymous_message_reported")
             await bot.send_message(settings.admin_id, f"گزارش جدید ثبت شد. شناسه گزارش: {report_id}")
@@ -598,6 +659,7 @@ async def run() -> None:
                 other_user_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
+                cipher.fingerprint(message.from_user.id),
             )
             await db.mark_conversation_replied(
                 other_user_id, settings.admin_id, message.from_user.id
@@ -650,6 +712,7 @@ async def run() -> None:
                 recipient_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
                 settings.reply_route_ttl_days,
+                cipher.fingerprint(message.from_user.id),
             )
             await db.add_message_event(
                 cipher.fingerprint(message.from_user.id),
@@ -693,6 +756,7 @@ async def run() -> None:
                             extra_admin_id, extra_copy.message_id,
                             cipher.encrypt_user_id(message.from_user.id),
                             settings.reply_route_ttl_days,
+                            cipher.fingerprint(message.from_user.id),
                         )
                         await bot.send_message(
                             extra_admin_id, identity_text, parse_mode="HTML",
