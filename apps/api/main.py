@@ -100,6 +100,11 @@ async def market_summary() -> dict:
         raise HTTPException(status_code=503, detail="Market data is temporarily unavailable or outside the freshness window.") from exc
 
 
+@app.get("/admin/me")
+async def admin_me(admin: Annotated[dict, Depends(require_dashboard_admin)]) -> dict:
+    return {"email": admin["email"], "role": admin["role"], "telegram_user_id": admin["telegram_user_id"]}
+
+
 @app.get("/admin/overview", dependencies=[Depends(require_dashboard_admin)])
 async def admin_overview() -> dict:
     try:
