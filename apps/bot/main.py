@@ -562,8 +562,16 @@ async def run() -> None:
         await message.answer("حالت تعمیرات فعال است." if enabled else "حالت تعمیرات غیرفعال است.")
 
     @dp.message(Command("unsubscribe"))
-    async def obsolete_unsubscribe(message: Message) -> None:
-        await message.answer("این دستور دیگر فعال نیست.")
+    async def unsubscribe_announcements(message: Message) -> None:
+        # Keep the legacy command as a working opt-out alias. The worker also
+        # rechecks this preference immediately before every queued delivery.
+        await db.ensure_user(message.from_user.id)
+        await db.set_announcement_opt_out(message.from_user.id, True)
+        await db.add_audit(message.from_user.id, "announcement_opt_out")
+        await message.answer(
+            "دریافت اطلاعیه‌های مدیریتی غیرفعال شد. "
+            "برای فعال‌سازی دوباره از /announcements on استفاده کن."
+        )
 
     @dp.message(Command("price"))
     async def price(message: Message) -> None:
