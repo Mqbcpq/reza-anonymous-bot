@@ -32,10 +32,23 @@ class Database:
                ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()""", user_id,
         )
 
+    async def current_identity_notice_version(self) -> int:
+        import json
+        value = await self.require_pool().fetchval(
+            "SELECT setting_value FROM bot_settings WHERE setting_key='identity_notice_version'"
+        )
+        if value is None:
+            return 2
+        if isinstance(value, str):
+            value = json.loads(value)
+        return max(1, int(value))
+
     async def identity_notice_seen(self, user_id: int) -> bool:
+        version = await self.current_identity_notice_version()
+        event_type = f"identity_notice_v{version}_seen"
         row = await self.require_pool().fetchrow(
-            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type='identity_notice_v2_seen' LIMIT 1",
-            user_id,
+            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type=$2 LIMIT 1",
+            user_id, event_type,
         )
         return row is not None
 
@@ -636,14 +649,25 @@ class Database:
                 return True
 
     async def ensure_owner_admin(self, telegram_user_id: int, email: str | None = None) -> None:
-        await self.require_pool().execute(
-            """INSERT INTO admin_accounts(telegram_user_id,email,role)
-               VALUES($1,$2,'owner')
-               ON CONFLICT(telegram_user_id) DO UPDATE SET
-                 email=COALESCE(EXCLUDED.email,admin_accounts.email),
-                 role='owner',active=TRUE,updated_at=now()""",
-            telegram_user_id, email.lower().strip() if email else None,
-        )
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """INSERT INTO admin_accounts(telegram_user_id,email,role)
+                       VALUES($1,$2,'owner')
+                       ON CONFLICT(telegram_user_id) DO UPDATE SET
+                         email=COALESCE(EXCLUDED.email,admin_accounts.email),
+                         role='owner',active=TRUE,updated_at=now()
+                       RETURNING (xmax=0) AS inserted""",
+                    telegram_user_id, email.lower().strip() if email else None,
+                )
+                if row and row["inserted"]:
+                    await conn.execute(
+                        """INSERT INTO bot_settings(setting_key,setting_value)
+                           VALUES('identity_notice_version','3'::jsonb)
+                           ON CONFLICT(setting_key) DO UPDATE
+                           SET setting_value=to_jsonb((bot_settings.setting_value::text)::int+1),
+                               updated_at=now()"""
+                    )
 
     async def dashboard_admin_by_email(self, email: str) -> dict | None:
         row = await self.require_pool().fetchrow(
@@ -681,15 +705,25 @@ class Database:
     async def add_admin(self, telegram_user_id: int, role: str, created_by: int) -> bool:
         if role not in {"supervisor", "support_agent", "analyst"}:
             raise ValueError("Invalid admin role")
-        row = await self.require_pool().fetchrow(
-            """INSERT INTO admin_accounts(telegram_user_id, role, created_by)
-               VALUES($1,$2,$3)
-               ON CONFLICT(telegram_user_id) DO UPDATE
-               SET role=EXCLUDED.role, active=TRUE, created_by=EXCLUDED.created_by, updated_at=now()
-               RETURNING telegram_user_id""",
-            telegram_user_id, role, created_by,
-        )
-        return row is not None
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """INSERT INTO admin_accounts(telegram_user_id,role,created_by)
+                       VALUES($1,$2,$3)
+                       ON CONFLICT(telegram_user_id) DO UPDATE
+                       SET role=EXCLUDED.role,active=TRUE,created_by=EXCLUDED.created_by,updated_at=now()
+                       RETURNING telegram_user_id""",
+                    telegram_user_id, role, created_by,
+                )
+                if row is not None:
+                    await conn.execute(
+                        """INSERT INTO bot_settings(setting_key,setting_value)
+                           VALUES('identity_notice_version','3'::jsonb)
+                           ON CONFLICT(setting_key) DO UPDATE
+                           SET setting_value=to_jsonb((bot_settings.setting_value::text)::int+1),
+                               updated_at=now()"""
+                    )
+                return row is not None
 
     async def remove_admin(self, telegram_user_id: int) -> bool:
         async with self.require_pool().acquire() as conn:
@@ -705,6 +739,13 @@ class Database:
                 await conn.execute(
                     "UPDATE conversations SET assigned_admin_id=NULL,updated_at=now() WHERE assigned_admin_id=$1",
                     telegram_user_id,
+                )
+                await conn.execute(
+                    """INSERT INTO bot_settings(setting_key,setting_value)
+                       VALUES('identity_notice_version','3'::jsonb)
+                       ON CONFLICT(setting_key) DO UPDATE
+                       SET setting_value=to_jsonb((bot_settings.setting_value::text)::int+1),
+                           updated_at=now()"""
                 )
                 return True
 
