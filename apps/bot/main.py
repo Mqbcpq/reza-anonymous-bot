@@ -179,13 +179,13 @@ async def run() -> None:
         if admin_id <= 0 or admin_id == settings.admin_id:
             await message.answer("شناسه مدیر نامعتبر است.")
             return
+        try:
+            await bot.send_message(admin_id, f"برای شما دعوت دسترسی مدیریتی ارسال شده است. نقش پیشنهادی: {parts[2]}\nپس از شروع ربات، مالک می‌تواند دسترسی را فعال کند.")
+        except Exception:
+            await message.answer("این کاربر هنوز ربات را Start نکرده است؛ ابتدا باید ربات را باز کند.")
+            return
         await db.add_admin(admin_id, parts[2], message.from_user.id)
         await db.add_audit(message.from_user.id, "admin_account_added")
-        try:
-            await bot.send_message(admin_id, f"دسترسی مدیریتی برای شما فعال شد. نقش: {parts[2]}")
-        except Exception:
-            await message.answer("مدیر ثبت شد؛ برای دریافت پیام‌ها باید ابتدا ربات را Start کند.")
-            return
         await message.answer("مدیر با موفقیت اضافه شد.")
 
     @dp.message(Command("admin_remove"))
@@ -546,20 +546,24 @@ async def run() -> None:
                 for extra_admin_id in await db.active_admin_ids():
                     if extra_admin_id == settings.admin_id:
                         continue
-                    extra_copy = await bot.copy_message(
-                        chat_id=extra_admin_id,
-                        from_chat_id=message.chat.id,
-                        message_id=message.message_id,
-                    )
-                    await db.save_route(
-                        extra_admin_id, extra_copy.message_id,
-                        cipher.encrypt_user_id(message.from_user.id),
-                        settings.reply_route_ttl_days,
-                    )
-                    await bot.send_message(
-                        extra_admin_id, identity_text, parse_mode="HTML",
-                        reply_to_message_id=extra_copy.message_id,
-                    )
+                    try:
+                        extra_copy = await bot.copy_message(
+                            chat_id=extra_admin_id,
+                            from_chat_id=message.chat.id,
+                            message_id=message.message_id,
+                        )
+                        await db.save_route(
+                            extra_admin_id, extra_copy.message_id,
+                            cipher.encrypt_user_id(message.from_user.id),
+                            settings.reply_route_ttl_days,
+                        )
+                        await bot.send_message(
+                            extra_admin_id, identity_text, parse_mode="HTML",
+                            reply_to_message_id=extra_copy.message_id,
+                        )
+                    except Exception as exc:
+                        log.warning("admin_message_delivery_failed admin_id=%s error_type=%s",
+                                    extra_admin_id, type(exc).__name__)
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
             # Successful delivery stays silent to the sender.
