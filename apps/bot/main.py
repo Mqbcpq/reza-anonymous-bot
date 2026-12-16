@@ -310,8 +310,13 @@ async def run() -> None:
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
         recipient_id = await db.get_pending_recipient(message.from_user.id)
+        # Consent is persistent: /start and anonymous consent are one-time setup.
+        # Recreate an expired/missing pending session automatically for opted-in users.
         if recipient_id is None:
-            return
+            if not await db.consent(message.from_user.id, "anonymous"):
+                return
+            recipient_id = settings.admin_id
+            await db.set_pending_recipient(message.from_user.id, recipient_id)
         # Enforce owner-only delivery even for stale pending sessions created by older versions.
         if recipient_id != settings.admin_id:
             recipient_id = settings.admin_id
