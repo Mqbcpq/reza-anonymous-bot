@@ -22,7 +22,8 @@ function Metric({ label, value }: { label: string; value?: number }) {
   return <article className="metric"><span>{label}</span><strong>{value ?? "—"}</strong></article>;
 }
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; priority?: string; category?: string }> }) {
+  const filters = await searchParams;
   const session = await auth();
   if (!session?.user?.email) redirect("/login");
 
@@ -60,7 +61,12 @@ export default async function Home() {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
   try {
-    const conversationData = await getAdminData<{ items: Conversation[] }>("conversations");
+    const conversationQuery = new URLSearchParams();
+    for (const key of ["q", "status", "priority", "category"] as const) {
+      const value = filters[key]?.trim();
+      if (value) conversationQuery.set(key, value);
+    }
+    const conversationData = await getAdminData<{ items: Conversation[] }>("conversations", conversationQuery);
     conversations = conversationData?.items ?? [];
   } catch {
     // Migration 006 may not yet be applied in a running environment; keep the rest of the dashboard usable.
@@ -128,6 +134,14 @@ export default async function Home() {
       </section>
       <section className="panel"><h2>درخواست‌های پشتیبانی</h2>
         <p className="muted">محتوای پیام‌ها ذخیره نمی‌شود؛ این بخش فقط وضعیت و فرادادهٔ مکالمه‌ها را نشان می‌دهد.</p>
+        <form method="GET" className="actions">
+          <input name="q" defaultValue={filters.q ?? ""} placeholder="جست‌وجو با شناسه تیکت یا شناسه کاربر"/>
+          <select name="status" defaultValue={filters.status ?? ""}><option value="">همه وضعیت‌ها</option><option value="open">باز</option><option value="pending">در حال پیگیری</option><option value="resolved">حل‌شده</option><option value="closed">بسته</option></select>
+          <select name="priority" defaultValue={filters.priority ?? ""}><option value="">همه اولویت‌ها</option><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
+          <input name="category" defaultValue={filters.category ?? ""} maxLength={40} placeholder="دسته‌بندی"/>
+          <button className="small secondary" type="submit">جست‌وجو و فیلتر</button>
+          <a href="/">پاک‌کردن فیلترها</a>
+        </form>
         <div className="table-wrap"><table><thead><tr><th>شناسه پیگیری</th><th>کاربر</th><th>تعداد پیام</th><th>وضعیت</th><th>اولویت</th><th>دسته</th><th>آخرین فعالیت</th><th>ذخیره</th></tr></thead>
           <tbody>{conversations.map(item => <tr key={item.public_ref}>
             <td>{item.public_ref}</td><td>{item.sender_user_id}</td><td>{item.message_count}</td>
