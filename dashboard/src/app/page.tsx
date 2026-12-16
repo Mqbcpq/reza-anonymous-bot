@@ -12,7 +12,8 @@ type Conversation = { public_ref: string; sender_user_id: number; status: string
 type Feedback = { id: number; user_id: number; rating: number; category: string; comment: string | null; status: string; created_at: string };
 type Analytics = { days: number; totals: Record<string, number>; daily: { date: string; conversations: number }[] };
 type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: boolean }[]; queues: Record<string, number> };
-type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };\ntype Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
+type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
+type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -31,7 +32,8 @@ export default async function Home() {
   let feedback: Feedback[] = [];
   let analytics: Analytics | null = null;
   let health: WorkerHealth | null = null;
-  let scheduled: Scheduled[] = [];\n  let polls: Poll[] = [];
+  let scheduled: Scheduled[] = [];
+  let polls: Poll[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -70,7 +72,8 @@ export default async function Home() {
     feedback = feedbackData?.items ?? [];
     analytics = analyticsData;
     health = healthData;
-    scheduled = scheduleData?.items ?? [];\n    polls = pollData?.items ?? [];
+    scheduled = scheduleData?.items ?? [];
+    polls = pollData?.items ?? [];
   } catch {
     // Operations widgets remain optional until migration 007 is applied.
   }
