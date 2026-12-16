@@ -45,7 +45,7 @@ async def run() -> None:
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
             return
-        await db.add_audit(message.from_user.id, "identity_notice_v2_seen")
+        await db.add_audit(message.from_user.id, f"identity_notice_v{await db.current_identity_notice_version()}_seen")
         await message.answer(
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای صاحب ربات "
