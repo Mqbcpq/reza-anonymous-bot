@@ -63,12 +63,24 @@ class Database:
 
     async def check_rate(self, sender_fingerprint: str, limit: int) -> bool:
         effective_limit = await self.get_rate_limit(limit)
-        row = await self.require_pool().fetchrow(
-            """SELECT count(*) AS n FROM message_events
-               WHERE sender_fingerprint=$1 AND created_at > now() - interval '1 hour'""",
-            sender_fingerprint,
-        )
-        return int(row["n"]) < effective_limit
+        async with self.require_pool().acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+                    sender_fingerprint,
+                )
+                count = await conn.fetchval(
+                    """SELECT count(*) FROM rate_limit_events
+                       WHERE sender_fingerprint=$1 AND created_at > now()-interval '1 hour'""",
+                    sender_fingerprint,
+                )
+                if int(count or 0) >= effective_limit:
+                    return False
+                await conn.execute(
+                    "INSERT INTO rate_limit_events(sender_fingerprint) VALUES($1)",
+                    sender_fingerprint,
+                )
+                return True
 
     async def add_message_event(self, sender_fingerprint: str, recipient_fingerprint: str, route_id: int) -> None:
         await self.require_pool().execute(
@@ -947,6 +959,7 @@ class Database:
                        WHERE sender_fingerprint=$1 OR recipient_fingerprint=$1""",
                     fingerprint,
                 )
+                await conn.execute("DELETE FROM rate_limit_events WHERE sender_fingerprint=$1", fingerprint)
                 await conn.execute("DELETE FROM pending_recipients WHERE sender_user_id=$1", user_id)
                 await conn.execute("DELETE FROM user_blocks WHERE user_id=$1", user_id)
                 await conn.execute("DELETE FROM consent_records WHERE user_id=$1", user_id)
