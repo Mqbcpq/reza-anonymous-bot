@@ -553,6 +553,29 @@ class Database:
                  AND j.status IN ('sent','failed')"""
         )
 
+    async def enqueue_poll(self, creator_id: int, question: str, options: list[str]) -> int:
+        import json
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO poll_jobs(created_by,question,options)
+               VALUES($1,$2,$3::jsonb) RETURNING id""",
+            creator_id, question[:300], json.dumps(options),
+        )
+        return int(row["id"])
+
+    async def dashboard_polls(self, limit: int = 50) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT p.id,p.question,p.status,p.created_at,
+                      count(d.id) AS recipients,
+                      count(d.id) FILTER (WHERE d.status='sent') AS delivered,
+                      count(d.id) FILTER (WHERE d.status='failed') AS failed
+               FROM poll_jobs p LEFT JOIN poll_deliveries d ON d.poll_job_id=p.id
+               GROUP BY p.id ORDER BY p.created_at DESC LIMIT $1""",
+            limit,
+        )
+        return [{"id": int(r["id"]), "question": r["question"], "status": r["status"],
+                 "created_at": r["created_at"].isoformat(), "recipients": int(r["recipients"]),
+                 "delivered": int(r["delivered"]), "failed": int(r["failed"])} for r in rows]
+
     async def add_feedback(self, user_id: int, rating: int, comment: str = "") -> int:
         row = await self.require_pool().fetchrow(
             """INSERT INTO user_feedback(user_id,rating,comment)
