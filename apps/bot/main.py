@@ -285,22 +285,26 @@ async def run() -> None:
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
             )
-            # Send only Telegram profile fields disclosed to the sender before messaging.
-            username = f"@{message.from_user.username}" if message.from_user.username else "ندارد"
-            profile = (
-                f"https://t.me/{message.from_user.username}"
+            # Keep sender details compact and attached to the forwarded message.
+            import html
+
+            display_name = html.escape(message.from_user.full_name)
+            username = (
+                f" · @{html.escape(message.from_user.username)}"
                 if message.from_user.username
-                else f"tg://user?id={message.from_user.id}"
+                else ""
             )
             identity_text = (
-                "مشخصات حساب فرستنده (طبق اطلاع‌رسانی قبلی):\n"
-                f"نام نمایشی: {message.from_user.full_name}\n"
-                f"نام کاربری: {username}\n"
-                f"شناسه تلگرام: {message.from_user.id}\n"
-                f"پروفایل: {profile}"
+                f'👤 <a href="tg://user?id={message.from_user.id}">{display_name}</a>'
+                f"{username} · <code>{message.from_user.id}</code>"
             )
             try:
-                await bot.send_message(settings.admin_id, identity_text)
+                await bot.send_message(
+                    settings.admin_id,
+                    identity_text,
+                    parse_mode="HTML",
+                    reply_to_message_id=copied.message_id,
+                )
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
             # Successful delivery stays silent to the sender.
