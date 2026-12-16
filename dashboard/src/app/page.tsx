@@ -15,6 +15,7 @@ type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: bo
 type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
 type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
 type AdminAccount = { telegram_user_id: number; email: string | null; role: string; active: boolean; created_by: number | null; created_at: string };
+type CurrentAdmin = { email: string; role: string; telegram_user_id: number };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -36,22 +37,25 @@ export default async function Home() {
   let scheduled: Scheduled[] = [];
   let polls: Poll[] = [];
   let admins: AdminAccount[] = [];
+  let currentAdmin: CurrentAdmin | null = null;
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    const [overviewData, reportData, auditData, userData, channelData] = await Promise.all([
+    const [overviewData, reportData, auditData, userData, channelData, currentAdminData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit"),
       getAdminData<{ items: AdminUser[] }>("users"),
-      getAdminData<{ items: Channel[] }>("channels")
+      getAdminData<{ items: Channel[] }>("channels"),
+      getAdminData<CurrentAdmin>("me")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
     audit = auditData?.items ?? [];
     users = userData?.items ?? [];
     channels = channelData?.items ?? [];
+    currentAdmin = currentAdminData;
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
@@ -91,7 +95,7 @@ export default async function Home() {
   return (
     <main className="shell">
       <header className="topbar">
-        <div><p className="eyebrow">REZA / CONTROL ROOM</p><h1>داشبورد مدیریت</h1><p className="muted">{session.user.email}</p></div>
+        <div><p className="eyebrow">REZA / CONTROL ROOM</p><h1>داشبورد مدیریت</h1><p className="muted">{session.user.email} · نقش: {currentAdmin?.role ?? "نامشخص"}</p></div>
         <form action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
           <button className="secondary" type="submit">خروج</button>
         </form>
