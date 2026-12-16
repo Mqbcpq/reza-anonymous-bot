@@ -79,3 +79,30 @@ def test_dashboard_includes_operations_and_poll_widgets():
     assert "نظرسنجی‌ها" in page
     assert "سلامت سرویس‌ها" in page
     assert '"polls"' in admin_api
+
+
+def test_user_notification_center_and_referral_attribution_are_opt_in():
+    migration = Path("migrations/009_user_notifications_referrals.sql").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS referrals" in migration
+    assert "ADD COLUMN IF NOT EXISTS read_at" in migration
+    for command in ('Command("notifications")', 'Command("profile")',
+                    'Command("referral")', 'Command("reply_notifications")'):
+        assert command in bot
+    for method in ("user_notifications", "mark_notifications_read", "record_referral",
+                   "referral_count", "add_notification"):
+        assert f"def {method}" in db
+
+
+def test_dashboard_rbac_checks_identity_and_role():
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    auth = Path("dashboard/auth.ts").read_text(encoding="utf-8")
+    actions = Path("dashboard/src/server/actions.ts").read_text(encoding="utf-8")
+    assert 'Header(alias="X-Admin-Email")' in api
+    assert "dashboard_admin_by_email" in api
+    assert "require_dashboard_support" in api
+    assert "require_dashboard_supervisor" in api
+    assert "require_dashboard_owner" in api
+    assert "ADMIN_EMAILS" in auth
+    assert '"X-Admin-Email": session.user.email ?? ""' in actions
