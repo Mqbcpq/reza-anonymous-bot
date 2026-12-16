@@ -240,3 +240,11 @@ def test_sender_disclosure_version_increments_when_admin_roster_changes():
     assert "current_identity_notice_version" in db
     assert "identity_notice_v{await db.current_identity_notice_version()}_seen" in bot
     assert db.count("identity_notice_version','3'::jsonb") >= 2
+
+
+def test_legacy_unsubscribe_command_performs_a_real_opt_out():
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    handler = bot.split('@dp.message(Command("unsubscribe"))', 1)[1].split('@dp.message', 1)[0]
+    assert "set_announcement_opt_out(message.from_user.id, True)" in handler
+    assert 'add_audit(message.from_user.id, "announcement_opt_out")' in handler
+    assert "این دستور دیگر فعال نیست" not in handler
