@@ -1,6 +1,6 @@
-# Reza Anonymous Bot
+# Reza Telegram Messaging Bot
 
-Privacy-first Telegram anonymous messaging, optional channel announcements, and market-data API.
+Telegram messaging bot that forwards messages to its owner with a clear sender-identity disclosure, optional channel announcements, and market-data API.
 
 ## Stack
 - Python 3.12, aiogram 3, FastAPI
@@ -23,9 +23,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ```
 
 ## Implemented
-- Independent consent records for anonymous messaging and broadcast notices.
-- `/stop` and `/unsubscribe` consent withdrawal.
-- Anonymous text/media delivery by Telegram copy, with encrypted short-lived reply routes.
+- Sender-visible identity disclosure before first message forwarding; the bot is not anonymous.
+- Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
+- Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
@@ -39,6 +39,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - GitHub Actions syntax compilation and privacy unit tests.
 
 ## Privacy model
+- The bot is not anonymous: senders are told before forwarding that the owner receives their public Telegram profile fields.
+- The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
+- Phone number and email are not automatically provided by Telegram's Bot API.
 - Message text, captions, and media are not stored in application tables or application logs.
 - Reply routing stores encrypted sender IDs with a configurable expiry.
 - Rate-limit event records use keyed fingerprints rather than raw sender IDs.
