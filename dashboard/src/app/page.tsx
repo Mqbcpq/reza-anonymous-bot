@@ -1,13 +1,14 @@
 import { redirect } from "next/navigation";
 import { auth, signOut } from "../../auth";
 import { getAdminData } from "../server/admin-api";
-import { blockReportedSender, setChannelEnabled, setUserBlocked, updateReportStatus } from "../server/actions";
+import { blockReportedSender, setChannelEnabled, setUserBlocked, updateReportStatus, updateConversation } from "../server/actions";
 
 type Overview = Record<string, number>;
 type Report = { id: number; reporter_user_id: number; route_message_id: number; status: string; created_at: string };
 type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
 type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 type Channel = { channel_id: number; enabled: boolean; created_at: string };
+type Conversation = { public_ref: string; sender_user_id: number; status: string; category: string; priority: string; message_count: number; created_at: string; updated_at: string; last_message_at: string };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -22,6 +23,7 @@ export default async function Home() {
   let reports: Report[] = [];
   let users: AdminUser[] = [];
   let channels: Channel[] = [];
+  let conversations: Conversation[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -41,6 +43,14 @@ export default async function Home() {
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
+  try {
+    const conversationData = await getAdminData<{ items: Conversation[] }>("conversations");
+    conversations = conversationData?.items ?? [];
+  } catch {
+    // Migration 006 may not yet be applied in a running environment; keep the rest of the dashboard usable.
+    conversations = [];
+  }
+
   try {
     market = await getAdminData<MarketSummary>("market/summary");
   } catch {
@@ -77,6 +87,22 @@ export default async function Home() {
         <div className="table-wrap"><table><thead><tr><th>شناسه کاربر</th><th>رضایت ناشناس</th><th>رضایت اطلاعیه</th><th>آخرین فعالیت</th><th>وضعیت</th><th>اقدام</th></tr></thead>
           <tbody>{users.map(u => <tr key={u.user_id}><td>{u.user_id}</td><td>{u.anonymous_enabled ? "فعال" : "غیرفعال"}</td><td>{u.broadcast_enabled ? "فعال" : "غیرفعال"}</td><td>{new Date(u.last_seen_at).toLocaleString("fa-IR")}</td><td>{u.blocked ? "مسدود" : "فعال"}</td><td><form action={setUserBlocked}><input type="hidden" name="userId" value={u.user_id}/><input type="hidden" name="blocked" value={u.blocked ? "false" : "true"}/><button className={u.blocked ? "small secondary" : "small danger"} type="submit">{u.blocked ? "رفع مسدودی" : "مسدودسازی"}</button></form></td></tr>)}
           {!users.length && <tr><td colSpan={6}>کاربری برای نمایش وجود ندارد.</td></tr>}</tbody></table></div>
+      </section>
+      <section className="panel"><h2>درخواست‌های پشتیبانی</h2>
+        <p className="muted">محتوای پیام‌ها ذخیره نمی‌شود؛ این بخش فقط وضعیت و فرادادهٔ مکالمه‌ها را نشان می‌دهد.</p>
+        <div className="table-wrap"><table><thead><tr><th>شناسه پیگیری</th><th>کاربر</th><th>تعداد پیام</th><th>وضعیت</th><th>اولویت</th><th>دسته</th><th>آخرین فعالیت</th><th>ذخیره</th></tr></thead>
+          <tbody>{conversations.map(item => <tr key={item.public_ref}>
+            <td>{item.public_ref}</td><td>{item.sender_user_id}</td><td>{item.message_count}</td>
+            <td colSpan={5}><form action={updateConversation} className="actions">
+              <input type="hidden" name="publicRef" value={item.public_ref}/>
+              <select name="status" defaultValue={item.status}><option value="open">باز</option><option value="pending">در حال پیگیری</option><option value="resolved">حل‌شده</option><option value="closed">بسته</option></select>
+              <select name="priority" defaultValue={item.priority}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select>
+              <input name="category" defaultValue={item.category} maxLength={40} aria-label="دسته‌بندی"/>
+              <span>{new Date(item.last_message_at).toLocaleString("fa-IR")}</span>
+              <button className="small secondary" type="submit">ذخیره</button>
+            </form></td>
+          </tr>)}
+          {!conversations.length && <tr><td colSpan={8}>هنوز مکالمه‌ای ثبت نشده یا migration 006 در محیط اجرا اعمال نشده است.</td></tr>}</tbody></table></div>
       </section>
       <section className="panel"><h2>گزارش‌های اخیر</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه</th><th>گزارش‌دهنده</th><th>پیام مرجع</th><th>وضعیت</th><th>زمان</th><th>اقدام</th></tr></thead>
