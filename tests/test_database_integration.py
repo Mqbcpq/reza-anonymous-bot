@@ -16,7 +16,7 @@ def test_all_migrations_and_ultimate_database_workflows():
         support_admin_id = 2000000004
         try:
             versions = await db.require_pool().fetch("SELECT version FROM schema_migrations ORDER BY version")
-            assert len(versions) == 10
+            assert len(versions) == 11
 
             await db.ensure_owner_admin(owner_id, settings.admin_email)
             assert await db.admin_role(owner_id) == "owner"
