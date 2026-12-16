@@ -28,3 +28,12 @@ def test_conversation_tracking_is_exposed_without_message_content():
     assert "user_latest_conversation" in db_source
     assert 'Command("ticket")' in bot_source
     assert "🎫 پیگیری:" in bot_source
+
+
+def test_announcement_preferences_default_to_existing_broadcast_audience():
+    worker_source = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    bot_source = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    assert "COALESCE(p.announcement_opt_out, FALSE)=FALSE" in worker_source
+    assert 'Command("preferences")' in bot_source
+    assert 'Command("announcements")' in bot_source
+    assert "set_announcement_opt_out" in Path("core/db.py").read_text(encoding="utf-8")
