@@ -64,7 +64,8 @@ export default async function Home() {
       getAdminData<{ items: Feedback[] }>("feedback"),
       getAdminData<Analytics>("analytics"),
       getAdminData<WorkerHealth>("health"),
-      getAdminData<{ items: Scheduled[] }>("scheduled-announcements")
+      getAdminData<{ items: Scheduled[] }>("scheduled-announcements"),
+      getAdminData<{ items: Poll[] }>("polls")
     ]);
     feedback = feedbackData?.items ?? [];
     analytics = analyticsData;
