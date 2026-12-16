@@ -768,9 +768,12 @@ async def run() -> None:
                 except Exception as exc:
                     log.warning("admin_message_delivery_failed admin_id=%s error_type=%s",
                                 extra_admin_id, type(exc).__name__)
-            await message.answer(
-                f"پیامت با موفقیت به مدیران مجاز ارسال شد. شناسه پیگیری: {ticket_ref}"
-            )
+            try:
+                await message.answer(
+                    f"پیامت با موفقیت به مدیران مجاز ارسال شد. شناسه پیگیری: {ticket_ref}"
+                )
+            except Exception as exc:
+                log.warning("sender_delivery_receipt_failed error_type=%s", type(exc).__name__)
         except Exception as exc:
             log.warning("anonymous_delivery_failed error_type=%s", type(exc).__name__)
             if copied is not None:
