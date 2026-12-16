@@ -13,7 +13,8 @@ type Feedback = { id: number; user_id: number; rating: number; category: string;
 type Analytics = { days: number; totals: Record<string, number>; daily: { date: string; conversations: number }[] };
 type WorkerHealth = { workers: { name: string; last_seen_at: string; healthy: boolean }[]; queues: Record<string, number> };
 type Scheduled = { id: number; created_by: number; scheduled_at: string; status: string };
-type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };\ntype AdminAccount = { telegram_user_id: number; email: string | null; role: string; active: boolean; created_by: number | null; created_at: string };
+type Poll = { id: number; question: string; status: string; created_at: string; recipients: number; delivered: number; failed: number };
+type AdminAccount = { telegram_user_id: number; email: string | null; role: string; active: boolean; created_by: number | null; created_at: string };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -33,7 +34,8 @@ export default async function Home() {
   let analytics: Analytics | null = null;
   let health: WorkerHealth | null = null;
   let scheduled: Scheduled[] = [];
-  let polls: Poll[] = [];\n  let admins: AdminAccount[] = [];
+  let polls: Poll[] = [];
+  let admins: AdminAccount[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -67,13 +69,15 @@ export default async function Home() {
       getAdminData<Analytics>("analytics"),
       getAdminData<WorkerHealth>("health"),
       getAdminData<{ items: Scheduled[] }>("scheduled-announcements"),
-      getAdminData<{ items: Poll[] }>("polls")
+      getAdminData<{ items: Poll[] }>("polls"),
+      getAdminData<{ items: AdminAccount[] }>("admins")
     ]);
     feedback = feedbackData?.items ?? [];
     analytics = analyticsData;
     health = healthData;
     scheduled = scheduleData?.items ?? [];
-    polls = pollData?.items ?? [];\n    admins = adminData?.items ?? [];
+    polls = pollData?.items ?? [];
+    admins = adminData?.items ?? [];
   } catch {
     // Operations widgets remain optional until migration 007 is applied.
   }
