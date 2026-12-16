@@ -4,30 +4,16 @@ import logging
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message
 from pydantic import ValidationError
 
 from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
-from core.consent import parse_consent_callback
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
-
-
-def consent_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="فعال‌سازی پیام ناشناس", callback_data="consent:anonymous:on"),
-            InlineKeyboardButton(text="لغو پیام ناشناس", callback_data="consent:anonymous:off"),
-        ],
-        [
-            InlineKeyboardButton(text="فعال‌سازی اطلاعیه‌ها", callback_data="consent:broadcast:on"),
-            InlineKeyboardButton(text="لغو اطلاعیه‌ها", callback_data="consent:broadcast:off"),
-        ],
-    ])
 
 
 async def run() -> None:
@@ -89,31 +75,6 @@ async def run() -> None:
         await message.answer(
             f"لینک عمومی دریافت پیام برای صاحب ربات:\nhttps://t.me/{me.username}"
         )
-
-    @dp.callback_query(F.data.startswith("consent:"))
-    async def consent_callback(call: CallbackQuery) -> None:
-        parsed = parse_consent_callback(call.data)
-        if parsed is None:
-            await call.answer("درخواست نامعتبر است.", show_alert=True)
-            return
-        kind, state = parsed
-        await db.ensure_user(call.from_user.id)
-        await db.set_consent(call.from_user.id, kind, state == "on")
-        await db.add_audit(call.from_user.id, f"consent_{kind}_{state}")
-        await call.answer("رضایت ثبت شد." if state == "on" else "لغو شد.")
-        if kind == "anonymous" and call.from_user.id != settings.admin_id:
-            if state == "on" and not await db.is_blocked(call.from_user.id):
-                await db.set_pending_recipient(call.from_user.id, settings.admin_id)
-            elif state == "off":
-                await db.clear_pending_recipient(call.from_user.id)
-        if call.message:
-            if kind == "anonymous" and state == "on" and call.from_user.id != settings.admin_id:
-                await call.message.answer(
-                    "رضایت فعال شد. حالا پیام یا رسانه‌ات را بفرست؛ "
-                    "فقط صاحب ربات آن را دریافت می‌کند."
-                )
-            else:
-                await call.message.answer("تنظیمات رضایت به‌روزرسانی شد.")
 
     @dp.message(Command("unsubscribe"))
     async def unsubscribe(message: Message) -> None:
