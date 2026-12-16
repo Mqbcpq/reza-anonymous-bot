@@ -262,25 +262,30 @@ async def run() -> None:
             return
         fingerprint = cipher.fingerprint(user_id)
         try:
+            legacy_v3 = []
+            legacy_v2 = []
+            legacy_reports = []
             for route in await db.legacy_reply_routes_v3():
                 try:
                     if cipher.decrypt_user_id(route["encrypted_sender_id"]) == user_id:
-                        await db.delete_legacy_route_v3(route["chat_id"], route["message_id"])
+                        legacy_v3.append((route["chat_id"], route["message_id"]))
                 except Exception:
                     continue
             for route in await db.legacy_reply_routes_v2():
                 try:
                     if cipher.decrypt_user_id(route["encrypted_sender_id"]) == user_id:
-                        await db.delete_legacy_route_v2(route["message_id"])
+                        legacy_v2.append(route["message_id"])
                 except Exception:
                     continue
             for report in await db.legacy_moderation_reports():
                 try:
                     if cipher.decrypt_user_id(report["encrypted_reported_user_id"]) == user_id:
-                        await db.delete_legacy_moderation_report(report["id"])
+                        legacy_reports.append(report["id"])
                 except Exception:
                     continue
-            erased = await db.erase_user_data(user_id, fingerprint)
+            erased = await db.erase_user_data(
+                user_id, fingerprint, legacy_v3, legacy_v2, legacy_reports
+            )
             if erased:
                 await message.answer("اطلاعات ثبت‌شده و مسیرهای پاسخ قابل‌شناسایی حساب تو حذف شدند. اگر حساب را دوباره استفاده کنی، ثبت‌نام تازه‌ای ایجاد می‌شود.")
             else:
