@@ -3,6 +3,7 @@
 Run without --apply to preview pending migrations. Set DATABASE_URL in the environment.
 """
 import argparse
+from urllib.parse import urlsplit
 import asyncio
 from pathlib import Path
 
@@ -13,12 +14,15 @@ from core.config import Settings
 
 async def migrate(apply: bool) -> None:
     settings = Settings()
+    database_url = settings.database_url.get_secret_value()
+    host = urlsplit(database_url).hostname
+    ssl = None if host in {"localhost", "127.0.0.1"} else "require"
     pool = await asyncpg.create_pool(
-        settings.database_url.get_secret_value(),
+        database_url,
         min_size=1,
         max_size=1,
         command_timeout=60,
-        ssl="require",
+        ssl=ssl,
     )
     try:
         async with pool.acquire() as conn:
