@@ -208,6 +208,16 @@ async def admin_analytics(days: int = 30) -> dict:
         raise HTTPException(status_code=503, detail="Analytics are temporarily unavailable") from exc
 
 
+@app.get("/admin/polls", dependencies=[Depends(require_dashboard_admin)])
+async def admin_polls(limit: int = 50) -> dict:
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    try:
+        return {"items": await db.dashboard_polls(limit)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Poll data is temporarily unavailable") from exc
+
+
 @app.get("/admin/feedback", dependencies=[Depends(require_dashboard_admin)])
 async def admin_feedback(limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
