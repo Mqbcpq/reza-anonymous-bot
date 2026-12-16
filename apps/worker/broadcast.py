@@ -31,9 +31,6 @@ async def claim_one(pool: asyncpg.Pool):
                 """INSERT INTO broadcast_deliveries(job_id, recipient_user_id)
                    SELECT $1, u.user_id
                    FROM app_users u
-                   LEFT JOIN consent_records c
-                     ON c.user_id=u.user_id AND c.consent_type='broadcast'
-                   WHERE COALESCE(c.enabled, TRUE)=TRUE
                    ON CONFLICT(job_id, recipient_user_id) DO NOTHING""",
                 job["id"],
             )
@@ -66,22 +63,7 @@ async def deliver_batch(pool: asyncpg.Pool, bot: Bot, batch_size: int = 15) -> b
 
     for row in rows:
         try:
-            # Include all registered users by default; respect an explicit /unsubscribe.
-            allowed = await pool.fetchval(
-                """SELECT COALESCE(
-                     (SELECT enabled FROM consent_records
-                      WHERE user_id=$1 AND consent_type='broadcast'),
-                     TRUE
-                   )""",
-                row["recipient_user_id"],
-            )
-            if not allowed:
-                await pool.execute(
-                    "UPDATE broadcast_deliveries SET status='failed', last_error_code='consent_revoked', updated_at=now() WHERE id=$1",
-                    row["id"],
-                )
-                continue
-
+            # Deliver announcements to every registered user.
             await bot.copy_message(
                 chat_id=row["recipient_user_id"],
                 from_chat_id=row["channel_id"],
