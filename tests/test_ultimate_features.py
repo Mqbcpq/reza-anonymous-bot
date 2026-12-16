@@ -152,3 +152,11 @@ def test_anti_spam_rate_limit_is_configurable_and_bounded():
     assert "get_rate_limit" in db and "set_rate_limit" in db
     assert "max(1, min(500, int(value)))" in db
     assert 'Command("rate_limit")' in bot
+
+
+def test_rate_limit_counts_failed_attempts_and_erasure_cleans_them():
+    migration = Path("migrations/014_rate_limit_attempts.sql").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS rate_limit_events" in migration
+    assert "INSERT INTO rate_limit_events(sender_fingerprint)" in db
+    assert "DELETE FROM rate_limit_events WHERE sender_fingerprint=$1" in db
