@@ -29,10 +29,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
-- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients by default, except users who explicitly use `/unsubscribe`.
+- Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
 - `/help` command with the user-facing command guide.
-- Queue-based announcements to all registered users by default, respecting explicit `/unsubscribe`.
-- Broadcast retry tracking, unsubscribe preference re-check before delivery, and automatic expiry cleanup.
+- Queue-based announcements to all registered users.
+- Broadcast retry tracking and automatic expiry cleanup.
 - Market summary API at `GET /market/summary` and bot command `/price`.
 - Source timestamp checks; stale or invalid market data returns unavailable rather than being presented as live.
 - Additive Neon schema migrations; the existing legacy tables are retained.
