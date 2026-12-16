@@ -581,6 +581,13 @@ class Database:
                 )
                 if conversation_id is None:
                     return 0
+                received_count = await conn.fetchval(
+                    """SELECT count(*) FROM conversation_events
+                       WHERE conversation_id=$1 AND event_type='message_received'""",
+                    conversation_id,
+                )
+                if int(received_count or 0) != 1:
+                    return 0
                 for rule in rules:
                     if rule["action_type"] == "set_priority":
                         await conn.execute(
