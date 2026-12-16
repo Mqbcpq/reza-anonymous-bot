@@ -469,10 +469,10 @@ class Database:
 
     async def dashboard_admins(self) -> list[dict]:
         rows = await self.require_pool().fetch(
-            """SELECT telegram_user_id, role, active, created_by, created_at
+            """SELECT telegram_user_id, email, role, active, created_by, created_at
                FROM admin_accounts ORDER BY created_at"""
         )
-        return [{"telegram_user_id": int(r["telegram_user_id"]), "role": r["role"],
+        return [{"telegram_user_id": int(r["telegram_user_id"]), "email": r["email"], "role": r["role"],
                  "active": bool(r["active"]), "created_by": r["created_by"],
                  "created_at": r["created_at"].isoformat()} for r in rows]
 
