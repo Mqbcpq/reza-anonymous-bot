@@ -167,3 +167,14 @@ def test_worker_applies_documented_metadata_retention_windows():
     for interval in ("7 days", "90 days", "180 days", "365 days"):
         assert interval in worker
     assert "last_retention_cleanup" in worker
+
+
+def test_staging_mode_blocks_live_delivery_paths():
+    config = Path("core/config.py").read_text(encoding="utf-8")
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    assert "staging_mode: bool = False" in config
+    assert "ارسال عمومی در حالت آزمایشی غیرفعال است" in bot
+    assert "if settings.staging_mode:" in worker
+    assert '"staging_mode": settings.staging_mode' in api
