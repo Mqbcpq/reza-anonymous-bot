@@ -1,6 +1,6 @@
 # Reza Telegram Messaging Bot
 
-Telegram messaging bot that forwards messages to its owner with a clear sender-identity disclosure, optional channel announcements, and market-data API.
+Telegram messaging bot that forwards messages to its owner and explicitly authorized support admins with a clear sender-identity disclosure, optional channel announcements, and market-data API.
 
 ## Stack
 - Python 3.12, aiogram 3, FastAPI
@@ -23,7 +23,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ```
 
 ## Implemented
-- Sender-visible identity disclosure before first message forwarding; the bot is not anonymous.
+- Sender-visible identity disclosure before first message forwarding; the bot is not anonymous. Public Telegram identity is shown to the owner and every active authorized support admin.
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
@@ -66,7 +66,7 @@ Never commit secrets or send them in chat.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
-- The Neon database remains the persistent store; migrations 001–005 were previously applied on the existing database; migration 006 must be applied separately before enabling the new ticket features in a deployed bot. No paid Render services are used.
+- The Neon database remains the persistent store; migrations 001–005 were previously applied on the existing database; migrations 006–008 are new and must be applied separately before enabling the Ultimate Edition features in a deployed bot. No paid Render services are used.
 
 
 
@@ -77,7 +77,7 @@ Never commit secrets or send them in chat.
 - See `dashboard/README.md` for environment variables and setup. Dashboard CI runs a separate Next.js production build.
 
 ## Current limitations before production
-- The dashboard and Google OAuth allowlist are implemented, but identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. Admin API endpoints are bearer-token protected.
+- The dashboard currently authenticates one Google OAuth allowlisted email. Telegram bot RBAC supports owner, supervisor, support_agent and analyst roles; dashboard-side per-role enforcement and multiple OAuth identities remain unfinished. Identity-provider MFA enforcement, production hosting, and a full security review remain deployment prerequisites. Admin API endpoints are bearer-token protected.
 - Favorites, price alerts, and chart history are not implemented yet. The moderation dashboard can now block the reported sender without exposing the encrypted sender ID to the browser.
 - Telegram/market provider end-to-end tests, database integration tests, and load tests are still required.
 - Broadcast delivery is retryable and deduplicated in the database, but Telegram copy delivery is at-least-once if a process crashes after Telegram accepts a message and before the database update.
