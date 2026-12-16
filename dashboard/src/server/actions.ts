@@ -129,6 +129,7 @@ export async function updateConversation(formData: FormData): Promise<void> {
     method: "POST",
     headers: {
       Authorization: "Bearer " + token,
+      "X-Admin-Email": session.user.email ?? "",
       "Content-Type": "application/json",
       Accept: "application/json"
     },
