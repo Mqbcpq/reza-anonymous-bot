@@ -1,0 +1,48 @@
+from pathlib import Path
+
+
+def test_operations_migration_adds_rbac_scheduling_feedback_and_health():
+    sql = Path("migrations/007_ultimate_operations.sql").read_text(encoding="utf-8")
+    for fragment in (
+        "CREATE TABLE IF NOT EXISTS admin_accounts",
+        "CREATE TABLE IF NOT EXISTS scheduled_announcements",
+        "CREATE TABLE IF NOT EXISTS polls",
+        "CREATE TABLE IF NOT EXISTS user_feedback",
+        "CREATE TABLE IF NOT EXISTS bot_settings",
+        "CREATE TABLE IF NOT EXISTS worker_heartbeats",
+        "CREATE TABLE IF NOT EXISTS admin_notifications",
+        "CHECK (role IN ('owner','supervisor','support_agent','analyst'))",
+    ):
+        assert fragment in sql
+
+
+def test_saved_replies_feedback_and_scheduling_commands_are_registered():
+    bot = Path("apps/bot/main.py").read_text(encoding="utf-8")
+    db = Path("core/db.py").read_text(encoding="utf-8")
+    worker = Path("apps/worker/broadcast.py").read_text(encoding="utf-8")
+    for command in ('Command("saved")', 'Command("schedule")', 'Command("feedback")',
+                    'Command("maintenance")', 'Command("language")', 'Command("stop")'):
+        assert command in bot
+    for method in ("save_reply", "list_saved_replies", "delete_saved_reply",
+                   "enqueue_scheduled_announcement", "add_feedback", "set_maintenance_mode"):
+        assert f"def {method}" in db
+    assert "dispatch_due_announcements" in worker
+    assert "sync_scheduled_announcements" in worker
+    assert "worker_heartbeats" in worker
+
+
+def test_admin_operations_api_and_csv_export_are_available():
+    api = Path("apps/api/main.py").read_text(encoding="utf-8")
+    for route in ('"/admin/analytics"', '"/admin/feedback"', '"/admin/health"',
+                  '"/admin/scheduled-announcements"', '"/admin/conversations/export.csv"'):
+        assert route in api
+    assert 'value[:1] in {"=", "+", "-", "@", "\\t", "\\r"}' in api
+    assert "Content-Disposition" in api
+
+
+def test_migration_runner_defaults_to_dry_run_and_uses_lock_and_transactions():
+    runner = Path("scripts/migrate.py").read_text(encoding="utf-8")
+    assert 'parser.add_argument("--apply", action="store_true"' in runner
+    assert "pg_advisory_lock" in runner
+    assert "async with conn.transaction()" in runner
+    assert "schema_migrations" in runner
