@@ -525,8 +525,18 @@ async def run() -> None:
                     except Exception:
                         log.exception("ai_failure_sender_notice_delivery_failed")
             # Successful delivery stays silent when AI is not opted in or enabled.
-        except Exception:
-            log.warning("anonymous_delivery_failed")
+        except Exception as exc:
+            # Keep the sender-facing message generic, but retain the real failure
+            # and notify the owner so delivery/API/database issues are diagnosable.
+            log.exception("anonymous_delivery_failed")
+            try:
+                await bot.send_message(
+                    settings.admin_id,
+                    "⚠️ خطای ارسال پیام ناشناس:\n"
+                    + f"{type(exc).__name__}: {str(exc)[:700]}",
+                )
+            except Exception:
+                log.exception("anonymous_delivery_admin_diagnostic_failed")
             await message.answer("ارسال انجام نشد. کمی بعد دوباره تلاش کن.")
 
     @dp.channel_post()
