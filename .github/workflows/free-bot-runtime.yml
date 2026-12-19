@@ -31,6 +31,7 @@ jobs:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IMAGE_API_URL: ${{ secrets.IMAGE_API_URL || 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b' }}
           IMAGE_API_KEY: ${{ secrets.IMAGE_API_KEY || secrets.AI_API_KEY }}
         run: |
@@ -44,6 +45,7 @@ jobs:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IMAGE_API_URL: ${{ secrets.IMAGE_API_URL || 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b' }}
           IMAGE_API_KEY: ${{ secrets.IMAGE_API_KEY || secrets.AI_API_KEY }}
           RATE_LIMIT_PER_HOUR: "20"
