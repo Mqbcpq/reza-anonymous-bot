@@ -72,7 +72,7 @@ async def run() -> None:
             return
         if not settings.ai_api_key:
             await message.answer(
-                "برای فعال‌سازی، ابتدا AI_API_KEY را در بخش Environment سرویس Render به‌صورت Secret ثبت کن. "
+                "برای فعال‌سازی، ابتدا AI_API_KEY را در بخش Secrets سرویس اجراکننده (GitHub Actions یا Render) ثبت کن. "
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
@@ -329,12 +329,12 @@ async def run() -> None:
             raise SkipHandler
         try:
             other_user_id = cipher.decrypt_user_id(route)
-            await db.pause_ai_for_user(other_user_id)
             copied = await bot.copy_message(
                 chat_id=other_user_id,
                 from_chat_id=message.chat.id,
                 message_id=message.message_id,
             )
+            await db.pause_ai_for_user(other_user_id)
             await db.save_route(
                 other_user_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
