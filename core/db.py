@@ -87,31 +87,6 @@ class Database:
         )
         return row["encrypted_sender_id"] if row else None
 
-    async def set_pending_recipient(self, sender_id: int, recipient_id: int) -> None:
-        await self.require_pool().execute(
-            """INSERT INTO pending_recipients(sender_user_id, recipient_user_id, expires_at)
-               VALUES($1,$2,now()+interval '10 minutes')
-               ON CONFLICT(sender_user_id) DO UPDATE
-               SET recipient_user_id=EXCLUDED.recipient_user_id, expires_at=EXCLUDED.expires_at""",
-            sender_id, recipient_id,
-        )
-
-    async def get_pending_recipient(self, sender_id: int) -> int | None:
-        await self.require_pool().execute(
-            "DELETE FROM pending_recipients WHERE sender_user_id=$1 AND expires_at <= now()",
-            sender_id,
-        )
-        row = await self.require_pool().fetchrow(
-            "SELECT recipient_user_id FROM pending_recipients WHERE sender_user_id=$1",
-            sender_id,
-        )
-        return int(row["recipient_user_id"]) if row else None
-
-    async def clear_pending_recipient(self, sender_id: int) -> None:
-        await self.require_pool().execute(
-            "DELETE FROM pending_recipients WHERE sender_user_id=$1", sender_id,
-        )
-
     async def register_channel(self, channel_id: int, enabled: bool = True) -> None:
         await self.require_pool().execute(
             """INSERT INTO broadcast_channels(channel_id, enabled) VALUES($1,$2)
