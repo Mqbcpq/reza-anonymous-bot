@@ -35,7 +35,8 @@ async def run() -> None:
         # This bot accepts anonymous messages for the configured owner only.
         if message.from_user.id == settings.admin_id:
             await message.answer(
-                "پنل صاحب ربات فعال است. این ربات دیگر ناشناس نیست؛ فرستنده پیش از ارسال از نمایش اطلاعات عمومی حساب تلگرامش به تو مطلع می‌شود."
+                "پنل صاحب ربات فعال است. این ربات ناشناس نیست و مشخصات عمومی فرستنده را به تو نشان می‌دهد.\n"
+                "کنترل AI: /ai_on فعال، /ai_off توقف، /ai_status وضعیت. برای بازگرداندن AI در گفتگوی دستی، روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
             )
             return
         if await db.is_blocked(message.from_user.id):
@@ -166,6 +167,7 @@ async def run() -> None:
             "/privacy — توضیح حریم خصوصی\n"
             "/ai_consent — انتخاب رضایت برای پاسخ AI\n"
             "/ai_stop — لغو رضایت AI\n"
+            "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
