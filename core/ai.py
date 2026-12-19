@@ -39,7 +39,7 @@ JSON_RESPONSE_FORMAT = {
         },
     },
 }
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 5  # Give brief NVIDIA-side safety-screening outages more time to recover.
 
 # Short-lived process-local context; message text is not persisted in the database.
 _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
