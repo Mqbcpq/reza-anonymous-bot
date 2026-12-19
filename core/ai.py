@@ -126,11 +126,33 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
 
                 if response.is_error:
                     detail = response.text[:1000].replace("\n", " ")
-                    log.error("NVIDIA API rejected request (HTTP %s): %s",
-                              response.status_code, detail)
-                    raise RuntimeError(
-                        f"NVIDIA API HTTP {response.status_code}: {detail}"
+                    is_degraded = (
+                        response.status_code == 400
+                        and "DEGRADED function cannot be invoked" in detail
                     )
+                    if is_degraded and payload["model"] != "nvidia/nemotron-3-super-120b-a12b":
+                        fallback_model = "nvidia/nemotron-3-super-120b-a12b"
+                        log.warning(
+                            "NVIDIA model %s is degraded; retrying once with fallback %s",
+                            payload["model"], fallback_model,
+                        )
+                        fallback_payload = {**payload, "model": fallback_model}
+                        response = await client.post(url, headers=headers, json=fallback_payload)
+                        if response.is_error:
+                            fallback_detail = response.text[:1000].replace("\n", " ")
+                            log.error(
+                                "NVIDIA fallback model %s failed (HTTP %s): %s",
+                                fallback_model, response.status_code, fallback_detail,
+                            )
+                            raise RuntimeError(
+                                f"NVIDIA API fallback HTTP {response.status_code}: {fallback_detail}"
+                            )
+                    else:
+                        log.error("NVIDIA API rejected request (HTTP %s): %s",
+                                  response.status_code, detail)
+                        raise RuntimeError(
+                            f"NVIDIA API HTTP {response.status_code}: {detail}"
+                        )
 
                 data = response.json()
                 choices = data.get("choices") or []
