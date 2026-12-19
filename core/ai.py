@@ -30,7 +30,6 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
     payload = {
         "model": settings.ai_model,
         "temperature": 0.6,
-        "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": PERSONA},
             {"role": "user", "content": incoming_text[:6000]},
@@ -41,7 +40,16 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
         response.raise_for_status()
         data = response.json()
     content = data["choices"][0]["message"]["content"]
-    parsed = json.loads(content)
+    # NVIDIA's hosted catalog endpoint does not advertise structured-output support;
+    # parse the JSON requested in the system prompt without response_format.
+    content = content.strip()
+    if content.startswith("```"):
+        content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    decoder = json.JSONDecoder()
+    start = content.find("{")
+    if start < 0:
+        raise ValueError("AI provider did not return a JSON object")
+    parsed, _ = decoder.raw_decode(content[start:])
     reply = str(parsed.get("reply", "")).strip()
     needs_owner = bool(parsed.get("needs_owner", False))
     if not reply:
