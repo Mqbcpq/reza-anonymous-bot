@@ -25,12 +25,40 @@ async def run() -> None:
         raise RuntimeError("BOT_TOKEN is required to run the Telegram bot")
     db = Database(settings)
     await db.connect()
+    try:
+        await db.cleanup_expired_data()
+    except Exception:
+        log.exception("startup_data_cleanup_failed")
+
+    async def periodic_data_cleanup() -> None:
+        while True:
+            await asyncio.sleep(6 * 60 * 60)
+            try:
+                await db.cleanup_expired_data()
+                await cleanup_recent_images()
+            except Exception:
+                log.exception("periodic_data_cleanup_failed")
+
+    cleanup_task = asyncio.create_task(periodic_data_cleanup(), name="data-retention-cleanup")
     cipher = RouteCipher(settings)
     market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
-    # Keep only each sender's latest image briefly so a follow-up text can edit it.
+    # Images are held in RAM for follow-up edits only; expire after 15 minutes.
+    # Keep the cache bounded so concurrent users cannot grow process memory indefinitely.
     recent_images: dict[int, tuple[bytes, str, float]] = {}
+
+    async def cleanup_recent_images() -> None:
+        now = time.monotonic()
+        expired = [
+            user_id for user_id, (_image, _mime, saved_at) in recent_images.items()
+            if now - saved_at >= 900
+        ]
+        for user_id in expired:
+            recent_images.pop(user_id, None)
+        while len(recent_images) > 200:
+            oldest_user = min(recent_images, key=lambda uid: recent_images[uid][2])
+            recent_images.pop(oldest_user, None)
 
     @dp.message(CommandStart())
     async def start(message: Message) -> None:
@@ -420,6 +448,10 @@ async def run() -> None:
                     photo_stream = await bot.download_file(telegram_file.file_path)
                     photo_bytes = photo_stream.getvalue() if hasattr(photo_stream, "getvalue") else photo_stream.read()
                     mime_type = "image/jpeg"
+                    await cleanup_recent_images()
+                    if message.from_user.id not in recent_images and len(recent_images) >= 200:
+                        oldest_user = min(recent_images, key=lambda uid: recent_images[uid][2])
+                        recent_images.pop(oldest_user, None)
                     recent_images[message.from_user.id] = (photo_bytes, mime_type, time.monotonic())
                     if is_image_edit_request(request_text):
                         edited = await generate_image_with_fallback(
@@ -604,6 +636,9 @@ async def run() -> None:
             close_bot_session=True,
         )
     finally:
+        cleanup_task.cancel()
+        await asyncio.gather(cleanup_task, return_exceptions=True)
+        recent_images.clear()
         await market.close()
         await db.close()
 
