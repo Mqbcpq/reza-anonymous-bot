@@ -354,7 +354,7 @@ async def run() -> None:
             request_text = message.text or message.caption or ""
             ai_ready = (
                 (bool(request_text) or bool(message.photo))
-                and not await db.is_ai_paused_for(message.from_user.id)
+                and not await db.ai_is_paused_for(message.from_user.id)
                 and bool(settings.ai_api_key)
             )
             if ai_ready and message.photo:
