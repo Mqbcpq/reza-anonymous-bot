@@ -434,6 +434,7 @@ async def run() -> None:
                     ai_text, needs_owner = await generate_reply(
                         settings, message.text, conversation_id=message.from_user.id
                     )
+                    if needs_owner:
                         await bot.send_message(
                             settings.admin_id,
                             "⚠️ این پیام به تصمیم یا پاسخ مستقیم تو نیاز دارد؛ AI پاسخی برای مخاطب نفرستاد.",
