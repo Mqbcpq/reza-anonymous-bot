@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     rate_limit_per_hour: int = Field(default=20, ge=1, le=500)
     reply_route_ttl_days: int = Field(default=7, ge=1, le=30)
     market_api_base: str | None = None
+    notrack_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_vision_model: str = "gemini-3.8-flash"
     gemini_image_model: str = "gemini-3.1-flash-image"
