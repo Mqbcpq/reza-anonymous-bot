@@ -133,3 +133,52 @@ def test_valid_owner_escalation_is_preserved():
         "نیاز به بررسی مدیر",
         True,
     )
+
+
+def test_malformed_primary_uses_json_schema_fallback(monkeypatch):
+    calls = []
+    responses = [
+        FakeResponse(
+            200,
+            "",
+            {"choices": [{"message": {"content": "سلام! چطور می‌توانم کمک کنم؟"}}]},
+        ),
+        FakeResponse(
+            200,
+            "",
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"reply":"خوبم، ممنون!","needs_owner":false}'
+                        }
+                    }
+                ]
+            },
+        ),
+    ]
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers, json):
+            calls.append(json)
+            return responses.pop(0)
+
+    monkeypatch.setattr(ai.httpx, "AsyncClient", FakeAsyncClient)
+    reply, needs_owner = asyncio.run(
+        ai.generate_reply(make_settings(), "خوبی", conversation_id="format-fallback-test")
+    )
+
+    assert reply == "خوبم، ممنون!"
+    assert needs_owner is False
+    assert calls[0]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert calls[1]["model"] == ai.FALLBACK_MODEL
+    assert calls[1]["response_format"] == ai.JSON_RESPONSE_FORMAT
