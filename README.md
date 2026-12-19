@@ -72,7 +72,7 @@ Never commit secrets or send them in chat.
 - This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-- Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
+- Add these required values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, `ADMIN_ID`, and `AI_API_KEY`. Optionally add `IMAGE_API_KEY` if image generation should use a separate key. Never put secret values in source code or chat.
 - The Neon database remains the persistent store; migrations 001–005 were previously applied; apply migration 006 before enabling AI. No paid Render services are used.
 
 
