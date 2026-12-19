@@ -78,7 +78,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی، تحلیل، ویرایش و تولید تصویر برای Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
+            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ پیام‌های متنی برای پاسخ‌گویی به NoTrack و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         await message.answer(
@@ -92,9 +92,9 @@ async def run() -> None:
     async def ai_on(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        if not settings.gemini_api_key:
+        if not settings.notrack_api_key:
             await message.answer(
-                "برای فعال‌سازی، کلید GEMINI_API_KEY را در GitHub Secrets ثبت کن. "
+                "برای فعال‌سازی چت، کلید NOTRACK_API_KEY را در GitHub Secrets ثبت کن. "
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
@@ -112,7 +112,8 @@ async def run() -> None:
             return
         await message.answer(
             "وضعیت AI: فعال به‌صورت پیش‌فرض\n"
-            f"Gemini برای متن، عکس و تولید تصویر: {'فعال' if settings.gemini_api_key else 'کلید تنظیم نشده'}"
+            f"NoTrack برای چت متنی: {'فعال' if settings.notrack_api_key else 'کلید تنظیم نشده'}\n"
+            f"Gemini برای تحلیل و تولید تصویر: {'فعال' if settings.gemini_api_key else 'کلید تنظیم نشده'}"
         )
 
     @dp.message(Command("ai_resume"))
@@ -187,7 +188,7 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی، تحلیل، ویرایش و تولید تصویر به Google Gemini فرستاده می‌شوند. "
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. پیام‌های متنی برای پاسخ‌گویی به NoTrack و عکس‌ها برای تحلیل و ویرایش یا تولید تصویر به Google Gemini فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
 
@@ -435,13 +436,11 @@ async def run() -> None:
                     log.warning("ai_reply_admin_notice_delivery_failed")
 
             request_text = message.text or message.caption or ""
-            ai_ready = (
-                (bool(request_text) or bool(message.photo))
-                and not await db.ai_is_paused_for(message.from_user.id)
-                and bool(settings.gemini_api_key)
-            )
-            text_ai_ready = ai_ready and bool(settings.gemini_api_key)
-            if ai_ready and message.photo:
+            ai_paused = await db.ai_is_paused_for(message.from_user.id)
+            gemini_ready = bool(settings.gemini_api_key) and not ai_paused
+            image_ai_ready = bool(message.photo) and gemini_ready
+            text_ai_ready = bool(request_text) and bool(settings.notrack_api_key) and not ai_paused
+            if image_ai_ready:
                 try:
                     telegram_file = await bot.get_file(message.photo[-1].file_id)
                     photo_stream = await bot.download_file(telegram_file.file_path)
@@ -492,7 +491,7 @@ async def run() -> None:
                     except Exception:
                         log.warning("photo_failure_admin_notice_delivery_failed")
             elif (
-                ai_ready
+                gemini_ready
                 and request_text
                 and is_image_edit_request(request_text)
                 and message.from_user.id in recent_images
@@ -513,7 +512,7 @@ async def run() -> None:
                         message.from_user.id,
                         "ویرایش عکس فعلاً انجام نشد. لطفاً دوباره درخواستت را بفرست."
                     )
-            elif ai_ready and is_image_request(request_text):
+            elif gemini_ready and is_image_request(request_text):
                 try:
                     photo = await generate_image_with_gemini(
                         settings,
