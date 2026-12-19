@@ -27,7 +27,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/privacy`, `/block`, and `/report`.
-- AI replies are enabled by default when `AI_API_KEY` is configured. The owner can inspect `/ai_status`; `/ai_on` reports the default-on state. An owner reply pauses AI for that sender, and `/ai_resume` (as a reply to that sender's message) resumes it. `/ai_off` does not disable AI globally.
+- AI replies are enabled by default when an AI provider key is configured. Text replies use NVIDIA; image understanding, editing, and generation use Gemini first when `GEMINI_API_KEY` is configured, with NVIDIA image/vision fallback. The owner can inspect `/ai_status`; `/ai_on` reports the default-on state. An owner reply pauses AI for that sender, and `/ai_resume` (as a reply to that sender's message) resumes it. `/ai_off` does not disable AI globally.
 - Message-event records use keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
@@ -44,7 +44,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
 - Phone number and email are not automatically provided by Telegram's Bot API.
 - Message text, captions, and media are not stored in application tables or application logs.
-- AI replies are enabled by default when `AI_API_KEY` is configured. Text messages are sent to the configured AI provider for response generation. Photos sent for analysis are sent to the configured vision model; photos sent for editing and image-generation prompts are sent to the configured image provider. Sender names and Telegram IDs are not included in model requests. Recently received photos may be held in process memory for up to 15 minutes for a follow-up edit; this cache is lost when the runtime restarts. The bot discloses external AI processing to users before their messages are forwarded. Providers may process submitted content under their own terms.
+- AI replies are enabled by default when an AI provider key is configured. Text messages are sent to NVIDIA. Photos sent for analysis, editing, or generation are sent to Google Gemini first when `GEMINI_API_KEY` is configured; if Gemini is unavailable, the photo may be sent to the configured NVIDIA vision/image fallback. Sender names and Telegram IDs are not included in model requests. Recently received photos may be held in process memory for up to 15 minutes for a follow-up edit; this cache is lost when the runtime restarts. The bot discloses external AI processing to users before their messages are forwarded. Providers may process submitted content under their own terms.
 - Reply routing stores encrypted sender IDs with a configurable expiry.
 - Rate-limit event records use keyed fingerprints rather than raw sender IDs.
 - Broadcast records store only message/channel identifiers and delivery status.
@@ -55,7 +55,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `DATABASE_URL` (use Neon pooled connection URL for long-running app services)
 - `ENCRYPTION_KEY` (Fernet key; keep private)
 - `ADMIN_ID` (numeric Telegram user ID)
-- `AI_API_KEY` (required for AI features; NVIDIA API key; never commit or share it)
+- `AI_API_KEY` (NVIDIA API key for text replies and image fallback; never commit or share it)
+- `GEMINI_API_KEY` (optional Gemini API key; image understanding, editing, and generation use Gemini first when configured)
+- `GEMINI_VISION_MODEL` (optional; defaults to `gemini-3.8-flash`)
+- `GEMINI_IMAGE_MODEL` (optional; defaults to `gemini-3.1-flash-image`)
 - `AI_MODEL` (optional; defaults to `nvidia/nemotron-3-ultra-550b-a55b`)
 - `AI_API_BASE_URL` (optional; defaults to `https://integrate.api.nvidia.com/v1`)
 - `IMAGE_API_URL` (optional; defaults to the NVIDIA FLUX.2 Klein image endpoint)
@@ -71,7 +74,7 @@ Never commit secrets or send them in chat.
 - This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-- Add these required values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, `ADMIN_ID`, and `AI_API_KEY`. Optionally add `IMAGE_API_KEY` if image generation should use a separate key. Never put secret values in source code or chat.
+- Add these required values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, `ADMIN_ID`, and `AI_API_KEY`. Add `GEMINI_API_KEY` to enable Gemini-first image analysis, editing, and generation. Optionally add `IMAGE_API_KEY` for a separate NVIDIA image fallback key. Never put secret values in source code or chat.
 - The Neon database remains the persistent store; migrations 001–005 were previously applied; apply migration 006 before enabling AI. No paid Render services are used.
 
 
