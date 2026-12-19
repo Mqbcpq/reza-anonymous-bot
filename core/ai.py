@@ -23,6 +23,7 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+MAX_ATTEMPTS = 3
 
 # Short-lived process-local context; message text is not persisted in the database.
 _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
@@ -43,33 +44,89 @@ def _extract_text(message: dict) -> str:
 
 
 def _parse_reply(content: str) -> tuple[str, bool]:
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    """Parse the required safety-routing envelope; fail closed on malformed output."""
+    candidate = content.strip()
+    if candidate.startswith("```"):
+        candidate = candidate.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
 
-    start = content.find("{")
+    start = candidate.find("{")
     if start < 0:
-        # Some compatible providers return plain text despite the JSON instruction.
-        # Deliver the actual answer instead of discarding it and failing the turn.
-        return content[:3500], False
+        raise ValueError("NVIDIA response did not contain the required JSON object")
 
     try:
-        parsed, _ = json.JSONDecoder().raw_decode(content[start:])
-    except json.JSONDecodeError:
-        return content[:3500], False
+        parsed, end = json.JSONDecoder().raw_decode(candidate[start:])
+    except json.JSONDecodeError as exc:
+        raise ValueError("NVIDIA response contained invalid JSON") from exc
+
+    if candidate[start + end:].strip():
+        raise ValueError("NVIDIA response contained text outside the JSON object")
     if not isinstance(parsed, dict):
-        return content[:3500], False
+        raise ValueError("NVIDIA response JSON was not an object")
+    if not isinstance(parsed.get("reply"), str) or not parsed["reply"].strip():
+        raise ValueError("NVIDIA response JSON did not contain a non-empty reply")
+    if not isinstance(parsed.get("needs_owner"), bool):
+        raise ValueError("NVIDIA response JSON did not contain a boolean needs_owner")
 
-    reply = str(parsed.get("reply", "")).strip()
-    needs_owner = parsed.get("needs_owner", False)
-    if not reply:
-        return content[:3500], False
-    if not isinstance(needs_owner, bool):
-        needs_owner = str(needs_owner).strip().lower() in {"true", "1", "yes"}
-    return reply[:3500], needs_owner
+    return parsed["reply"].strip()[:3500], parsed["needs_owner"]
 
 
-async def generate_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None = None) -> tuple[str, bool]:
+async def _post_with_retries(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict[str, str],
+    payload: dict,
+    *,
+    label: str,
+) -> httpx.Response:
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            response = await client.post(url, headers=headers, json=payload)
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            if attempt == MAX_ATTEMPTS - 1:
+                raise RuntimeError(
+                    f"NVIDIA API {label} unavailable after {MAX_ATTEMPTS} attempts: "
+                    f"{type(exc).__name__}"
+                ) from exc
+            delay = (2 ** attempt) + random.random()
+            log.warning(
+                "NVIDIA API %s connection/timeout error; retry %s/%s in %.1fs: %s",
+                label, attempt + 1, MAX_ATTEMPTS - 1, delay, type(exc).__name__,
+            )
+            await asyncio.sleep(delay)
+            continue
+
+        if response.status_code not in RETRYABLE_STATUS_CODES:
+            return response
+
+        if attempt == MAX_ATTEMPTS - 1:
+            detail = response.text[:700].replace("\n", " ")
+            raise RuntimeError(
+                f"NVIDIA API {label} temporary HTTP {response.status_code}: {detail}"
+            )
+
+        retry_after = response.headers.get("Retry-After")
+        try:
+            delay = (
+                min(max(float(retry_after), 1.0), 20.0)
+                if retry_after
+                else (2 ** attempt) + random.random()
+            )
+        except ValueError:
+            delay = (2 ** attempt) + random.random()
+        log.warning(
+            "NVIDIA API %s returned HTTP %s; retry %s/%s in %.1fs",
+            label, response.status_code, attempt + 1, MAX_ATTEMPTS - 1, delay,
+        )
+        await asyncio.sleep(delay)
+
+    raise RuntimeError(f"NVIDIA API {label} request failed unexpectedly")
+
+
+async def generate_reply(
+    settings: Settings,
+    incoming_text: str,
+    conversation_id: int | str | None = None,
+) -> tuple[str, bool]:
     if not settings.ai_api_key:
         raise RuntimeError("AI_API_KEY is not configured")
 
@@ -91,9 +148,8 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
             *history,
             {"role": "user", "content": incoming_text[:6000]},
         ],
-        # NVIDIA documents reasoning_effort as the supported control for
-        # reasoning mode on this hosted endpoint.
-        "reasoning_effort": "none",
+        # NVIDIA's Nemotron model cards document chat_template_kwargs.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
 
     timeout = httpx.Timeout(
@@ -102,86 +158,64 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
         write=20.0,
         pool=15.0,
     )
-    last_error = None
 
     async with httpx.AsyncClient(timeout=timeout) as client:
-        for attempt in range(3):
-            try:
-                response = await client.post(url, headers=headers, json=payload)
-                if response.status_code in RETRYABLE_STATUS_CODES:
-                    detail = response.text[:500].replace("\n", " ")
-                    last_error = RuntimeError(
-                        f"NVIDIA API temporary HTTP {response.status_code}: {detail}"
-                    )
-                    if attempt < 2:
-                        retry_after = response.headers.get("Retry-After")
-                        try:
-                            delay = min(max(float(retry_after), 1.0), 20.0) if retry_after else (2 ** attempt) + random.random()
-                        except ValueError:
-                            delay = (2 ** attempt) + random.random()
-                        log.warning("NVIDIA API returned HTTP %s; retry %s/2 in %.1fs",
-                                    response.status_code, attempt + 1, delay)
-                        await asyncio.sleep(delay)
-                        continue
-                    raise last_error
+        response = await _post_with_retries(
+            client, url, headers, payload, label="primary"
+        )
 
+        if response.is_error:
+            detail = response.text[:1000].replace("\n", " ")
+            is_degraded = (
+                response.status_code == 400
+                and "DEGRADED function cannot be invoked" in detail
+            )
+            if is_degraded and payload["model"] != FALLBACK_MODEL:
+                log.warning(
+                    "NVIDIA model %s is degraded; trying fallback %s",
+                    payload["model"], FALLBACK_MODEL,
+                )
+                fallback_payload = {**payload, "model": FALLBACK_MODEL}
+                response = await _post_with_retries(
+                    client, url, headers, fallback_payload, label="fallback"
+                )
                 if response.is_error:
-                    detail = response.text[:1000].replace("\n", " ")
-                    is_degraded = (
-                        response.status_code == 400
-                        and "DEGRADED function cannot be invoked" in detail
+                    fallback_detail = response.text[:1000].replace("\n", " ")
+                    log.error(
+                        "NVIDIA fallback model %s failed (HTTP %s): %s",
+                        FALLBACK_MODEL, response.status_code, fallback_detail,
                     )
-                    if is_degraded and payload["model"] != "nvidia/nemotron-3.5-super-vl-120b-a12b":
-                        fallback_model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-                        log.warning(
-                            "NVIDIA model %s is degraded; retrying once with fallback %s",
-                            payload["model"], fallback_model,
-                        )
-                        fallback_payload = {**payload, "model": fallback_model}
-                        response = await client.post(url, headers=headers, json=fallback_payload)
-                        if response.is_error:
-                            fallback_detail = response.text[:1000].replace("\n", " ")
-                            log.error(
-                                "NVIDIA fallback model %s failed (HTTP %s): %s",
-                                fallback_model, response.status_code, fallback_detail,
-                            )
-                            raise RuntimeError(
-                                f"NVIDIA API fallback HTTP {response.status_code}: {fallback_detail}"
-                            )
-                    else:
-                        log.error("NVIDIA API rejected request (HTTP %s): %s",
-                                  response.status_code, detail)
-                        raise RuntimeError(
-                            f"NVIDIA API HTTP {response.status_code}: {detail}"
-                        )
-
-                data = response.json()
-                choices = data.get("choices") or []
-                if not choices:
-                    raise ValueError(
-                        f"NVIDIA API returned no choices (HTTP {response.status_code})"
+                    raise RuntimeError(
+                        f"NVIDIA API fallback HTTP {response.status_code}: {fallback_detail}"
                     )
-                message = choices[0].get("message") or {}
-                content = _extract_text(message)
-                if not content:
-                    raise ValueError("NVIDIA API returned an empty message content")
-                reply, needs_owner = _parse_reply(content)
-                if not needs_owner:
-                    updated = [*history, {"role": "user", "content": incoming_text[:6000]},
-                               {"role": "assistant", "content": reply}]
-                    _CONVERSATIONS[key] = updated[-12:]
-                return reply, needs_owner
-
-            except (httpx.TimeoutException, httpx.NetworkError) as exc:
-                last_error = exc
-                if attempt < 2:
-                    delay = (2 ** attempt) + random.random()
-                    log.warning("NVIDIA API connection/timeout error; retry %s/2 in %.1fs: %s",
-                                attempt + 1, delay, type(exc).__name__)
-                    await asyncio.sleep(delay)
-                    continue
+            else:
+                log.error(
+                    "NVIDIA API rejected request (HTTP %s): %s",
+                    response.status_code, detail,
+                )
                 raise RuntimeError(
-                    f"NVIDIA API unavailable after 3 attempts: {type(exc).__name__}"
-                ) from exc
+                    f"NVIDIA API HTTP {response.status_code}: {detail}"
+                )
 
-    raise RuntimeError("NVIDIA API request failed") from last_error
+    try:
+        data = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("NVIDIA API returned invalid JSON") from exc
+
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not choices:
+        raise RuntimeError(f"NVIDIA API returned no choices (HTTP {response.status_code})")
+    message = choices[0].get("message") or {}
+    content = _extract_text(message)
+    if not content:
+        raise RuntimeError("NVIDIA API returned an empty message content")
+
+    reply, needs_owner = _parse_reply(content)
+    if not needs_owner:
+        updated = [
+            *history,
+            {"role": "user", "content": incoming_text[:6000]},
+            {"role": "assistant", "content": reply},
+        ]
+        _CONVERSATIONS[key] = updated[-12:]
+    return reply, needs_owner
