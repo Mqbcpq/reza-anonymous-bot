@@ -364,23 +364,15 @@ async def run() -> None:
                         if settings.image_api_key
                         else settings.ai_api_key.get_secret_value()
                     )
-                    if not settings.image_api_url:
-                        raise RuntimeError("IMAGE_API_URL is not configured")
                     photo = await generate_image(
                         settings.image_api_url,
                         image_key,
-                        settings.image_model,
                         message.text,
                     )
                     await bot.send_photo(message.from_user.id, photo, caption="تصویر ساخته شد 🎨")
                 except Exception as exc:
                     log.exception("image_generation_failed")
-                    user_message = (
-                        "قابلیت ساخت تصویر هنوز به سرویس تصویرسازی وصل نشده است. "
-                        "مدیر ربات باید آدرس کامل سرویس تصویر NVIDIA را در Secret با نام IMAGE_API_URL تنظیم کند."
-                        if not settings.image_api_url
-                        else "ساخت تصویر فعلاً انجام نشد. لطفاً کمی بعد دوباره امتحان کن."
-                    )
+                    user_message = "ساخت تصویر فعلاً انجام نشد. لطفاً کمی بعد دوباره امتحان کن."
                     await bot.send_message(message.from_user.id, user_message)
                     try:
                         await bot.send_message(
