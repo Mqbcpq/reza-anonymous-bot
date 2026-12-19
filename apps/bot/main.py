@@ -4,13 +4,14 @@ import logging
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from pydantic import ValidationError
 
 from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
+from core.ai import generate_reply
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
