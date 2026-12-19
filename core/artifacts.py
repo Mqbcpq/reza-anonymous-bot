@@ -1,7 +1,5 @@
 import base64
-import re
 from io import BytesIO
-from urllib.parse import urlparse
 
 import httpx
 from aiogram.types import BufferedInputFile
@@ -16,15 +14,32 @@ def is_image_request(text: str) -> bool:
     return has_subject and has_action
 
 
+def is_image_edit_request(text: str) -> bool:
+    value = text.casefold()
+    return any(word in value for word in (
+        "ویرایش", "ادیت", "تغییر", "عوض کن", "حذف کن", "اضافه کن",
+        "پس‌زمینه", "پس زمینه", "لباس", "رنگش", "روشن‌تر", "تیره‌تر",
+        "edit", "change", "remove", "add", "replace", "modify"
+    ))
+
+
 def is_file_request(text: str) -> bool:
     value = text.casefold()
-    has_file = any(word in value for word in ("فایل", "پی‌دی‌اف", "pdf", "word", "ورد", "docx", "متن", "document"))
-    has_action = any(word in value for word in ("بساز", "بسازی", "بده", "آماده", "تبدیل", "درست کن", "تهیه کن", "create", "make", "export"))
+    has_file = any(word in value for word in (
+        "فایل", "پی‌دی‌اف", "pdf", "word", "ورد", "docx", "متن",
+        "document", "html", "htm", "صفحه وب", "وب‌سایت", "وبسایت"
+    ))
+    has_action = any(word in value for word in (
+        "بساز", "بسازی", "بده", "آماده", "تبدیل", "درست کن", "تهیه کن",
+        "create", "make", "export", "طراحی کن"
+    ))
     return has_file and has_action
 
 
 def requested_file_name(text: str) -> str:
     value = text.casefold()
+    if "html" in value or "صفحه وب" in value or "وب‌سایت" in value or "وبسایت" in value:
+        return "index.html"
     if "docx" in value or "word" in value or "ورد" in value:
         return "document.docx"
     if "md" in value or "مارک‌داون" in value:
@@ -45,6 +60,11 @@ def make_text_file(content: str, filename: str) -> BufferedInputFile:
         doc.save(stream)
         payload = stream.getvalue()
     else:
+        # Keep HTML source intact; remove only a surrounding Markdown fence if present.
+        if filename.endswith(".html"):
+            content = content.strip()
+            if content.startswith("```"):
+                content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         payload = content.encode("utf-8")
     return BufferedInputFile(payload, filename=filename)
 
@@ -53,13 +73,14 @@ async def generate_image(
     endpoint: str,
     api_key: str,
     prompt: str,
+    image_bytes: bytes | None = None,
+    mime_type: str = "image/jpeg",
 ) -> BufferedInputFile:
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
-    # NVIDIA-hosted FLUX NIM endpoint. The endpoint URL selects the model.
     payload = {
         "prompt": prompt[:10000],
         "seed": 0,
@@ -67,6 +88,13 @@ async def generate_image(
         "width": 1024,
         "height": 1024,
     }
+    if image_bytes is not None:
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise ValueError("Input image exceeds the 10 MB limit")
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        payload["mode"] = "Image Editing"
+        payload["image"] = [f"data:{mime_type};base64,{encoded}"]
+
     async with httpx.AsyncClient(timeout=httpx.Timeout(IMAGE_TIMEOUT_SECONDS)) as client:
         response = await client.post(endpoint, headers=headers, json=payload)
         response.raise_for_status()
@@ -82,7 +110,6 @@ async def generate_image(
         if finish_reason and finish_reason != "SUCCESS":
             raise RuntimeError(f"Image generation did not finish successfully: {finish_reason}")
 
-    # Also accept the OpenAI-compatible NIM response shape for self-hosted endpoints.
     if raw is None:
         items = data.get("data") if isinstance(data, dict) else None
         if isinstance(items, list) and items and isinstance(items[0], dict):
