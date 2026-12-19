@@ -27,6 +27,7 @@ def make_settings():
         encryption_key=SecretStr("test-encryption-key"),
         admin_id=1,
         gemini_api_key=SecretStr("gemini-test-key"),
+        notrack_api_key=SecretStr("notrack-test-key"),
     )
 
 
@@ -111,26 +112,39 @@ def test_gemini_image_generation_extracts_inline_image(monkeypatch):
 
 
 
-def test_gemini_text_reply_uses_structured_output(monkeypatch):
+def test_notrack_text_reply_uses_openai_compatible_chat_api(monkeypatch):
     calls = []
+
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs):
             pass
+
         async def __aenter__(self):
             return self
+
         async def __aexit__(self, *args):
             return False
+
         async def post(self, url, headers, json):
             calls.append((url, headers, json))
-            return FakeResponse({"candidates": [{"content": {"parts": [{
-                "text": '{"reply":"سلام، خوبی؟","needs_owner":false}'
-            }]}}]})
+            return FakeResponse({
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": '{"reply":"سلام، خوبی؟","needs_owner":false}',
+                    }
+                }]
+            })
+
     monkeypatch.setattr(ai.httpx, "AsyncClient", FakeAsyncClient)
     reply, needs_owner = asyncio.run(
-        ai.generate_reply(make_settings(), "سلام", conversation_id="gemini-text-test")
+        ai.generate_reply(make_settings(), "سلام", conversation_id="notrack-text-test")
     )
+
     assert reply == "سلام، خوبی؟"
     assert needs_owner is False
-    assert calls[0][0].endswith("/models/gemini-3.8-flash:generateContent")
-    assert calls[0][1]["x-goog-api-key"] == "gemini-test-key"
-    assert calls[0][2]["generationConfig"]["responseMimeType"] == "application/json"
+    assert calls[0][0] == "https://api.notrack.ai/v1/chat/completions"
+    assert calls[0][1]["Authorization"] == "Bearer notrack-test-key"
+    assert calls[0][2]["model"] == "notrack-uncensored"
+    assert calls[0][2]["response_format"] == {"type": "json_object"}
+    assert calls[0][2]["messages"][0]["role"] == "system"
