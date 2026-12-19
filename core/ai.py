@@ -52,6 +52,8 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     start = candidate.find("{")
     if start < 0:
         raise ValueError("NVIDIA response did not contain the required JSON object")
+    if candidate[:start].strip():
+        raise ValueError("NVIDIA response contained text before the JSON object")
 
     try:
         parsed, end = json.JSONDecoder().raw_decode(candidate[start:])
