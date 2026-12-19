@@ -42,7 +42,29 @@ JSON_RESPONSE_FORMAT = {
 MAX_ATTEMPTS = 5  # Give brief NVIDIA-side safety-screening outages more time to recover.
 
 # Short-lived process-local context; message text is not persisted in the database.
+# AI context is RAM-only, bounded per sender and automatically expires after inactivity.
 _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
+_CONVERSATION_LAST_SEEN: dict[str, float] = {}
+CONVERSATION_TTL_SECONDS = 24 * 60 * 60
+MAX_ACTIVE_CONVERSATIONS = 500
+MAX_HISTORY_MESSAGES = 12
+MAX_HISTORY_CHARS = 24_000
+MAX_MESSAGE_CHARS = 6_000
+
+
+def _trim_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
+    trimmed: list[dict[str, str]] = []
+    total = 0
+    for item in reversed(history[-MAX_HISTORY_MESSAGES:]):
+        content = item.get("content", "")[:MAX_MESSAGE_CHARS]
+        if total + len(content) > MAX_HISTORY_CHARS:
+            remaining = MAX_HISTORY_CHARS - total
+            if remaining <= 0:
+                break
+            content = content[-remaining:]
+        trimmed.append({"role": item["role"], "content": content})
+        total += len(content)
+    return list(reversed(trimmed))
 
 
 def _extract_text(message: dict) -> str:
@@ -154,7 +176,20 @@ async def generate_reply(
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
+    now = asyncio.get_running_loop().time()
+    expired_keys = [
+        old_key for old_key, last_seen in _CONVERSATION_LAST_SEEN.items()
+        if now - last_seen >= CONVERSATION_TTL_SECONDS
+    ]
+    for old_key in expired_keys:
+        _CONVERSATIONS.pop(old_key, None)
+        _CONVERSATION_LAST_SEEN.pop(old_key, None)
+
     key = str(conversation_id) if conversation_id is not None else "__default__"
+    if key not in _CONVERSATIONS and len(_CONVERSATIONS) >= MAX_ACTIVE_CONVERSATIONS:
+        oldest_key = min(_CONVERSATION_LAST_SEEN, key=_CONVERSATION_LAST_SEEN.get)
+        _CONVERSATIONS.pop(oldest_key, None)
+        _CONVERSATION_LAST_SEEN.pop(oldest_key, None)
     history = _CONVERSATIONS.get(key, [])
     payload = {
         "model": settings.ai_model,
@@ -164,7 +199,7 @@ async def generate_reply(
         "messages": [
             {"role": "system", "content": PERSONA},
             *history,
-            {"role": "user", "content": incoming_text[:6000]},
+            {"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]},
         ],
         # NVIDIA's Nemotron model cards document chat_template_kwargs.
         "chat_template_kwargs": {"enable_thinking": False},
@@ -280,10 +315,11 @@ async def generate_reply(
     if not needs_owner:
         updated = [
             *history,
-            {"role": "user", "content": incoming_text[:6000]},
+            {"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]},
             {"role": "assistant", "content": reply},
         ]
-        _CONVERSATIONS[key] = updated[-12:]
+        _CONVERSATIONS[key] = _trim_history(updated)
+        _CONVERSATION_LAST_SEEN[key] = now
     return reply, needs_owner
 
 
