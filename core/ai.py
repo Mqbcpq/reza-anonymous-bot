@@ -48,16 +48,21 @@ def _parse_reply(content: str) -> tuple[str, bool]:
 
     start = content.find("{")
     if start < 0:
-        raise ValueError("AI provider did not return a JSON object")
+        # Some compatible providers return plain text despite the JSON instruction.
+        # Deliver the actual answer instead of discarding it and failing the turn.
+        return content[:3500], False
 
-    parsed, _ = json.JSONDecoder().raw_decode(content[start:])
+    try:
+        parsed, _ = json.JSONDecoder().raw_decode(content[start:])
+    except json.JSONDecodeError:
+        return content[:3500], False
     if not isinstance(parsed, dict):
-        raise ValueError("AI provider returned an invalid JSON object")
+        return content[:3500], False
 
     reply = str(parsed.get("reply", "")).strip()
     needs_owner = parsed.get("needs_owner", False)
     if not reply:
-        raise ValueError("AI provider returned an empty reply")
+        return content[:3500], False
     if not isinstance(needs_owner, bool):
         needs_owner = str(needs_owner).strip().lower() in {"true", "1", "yes"}
     return reply[:3500], needs_owner
