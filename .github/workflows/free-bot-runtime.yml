@@ -30,9 +30,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
         run: |
-          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID GEMINI_API_KEY; do
+          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID NOTRACK_API_KEY; do
             if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
           done
       - name: Run bot and broadcast worker
@@ -41,6 +41,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RATE_LIMIT_PER_HOUR: "20"
           REPLY_ROUTE_TTL_DAYS: "7"
