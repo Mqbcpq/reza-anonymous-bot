@@ -53,10 +53,9 @@ async def run() -> None:
             "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
-        await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer(
-            "حالا متن، عکس، ویدئو، ویس، پیام صوتی، فایل یا سند بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
-            "برای لغو، /stop را بفرست."
+            "از این به بعد می‌توانی مستقیم متن، عکس، ویدئو، ویس یا فایل بفرستی؛ "
+            "پیامت به صاحب ربات می‌رسد و در صورت امکان هوش مصنوعی هم پاسخ می‌دهد."
         )
 
 
@@ -111,8 +110,6 @@ async def run() -> None:
         await message.answer(
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
-            "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
-            "/stop — توقف حالت ارسال پیام\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
@@ -165,23 +162,6 @@ async def run() -> None:
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی یا ویرایش، به سرویس هوش مصنوعی NVIDIA فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
-
-    @dp.message(Command("send"))
-    async def send_command(message: Message) -> None:
-        await db.ensure_user(message.from_user.id)
-        if await db.is_blocked(message.from_user.id):
-            await message.answer("دسترسی ارسال برای این حساب مسدود است.")
-            return
-        await db.set_pending_recipient(message.from_user.id, settings.admin_id)
-        await message.answer("حالا متن، عکس، ویدئو، ویس، پیام صوتی، فایل یا سند بفرست؛ فقط صاحب ربات آن را دریافت می‌کند.")
-
-    @dp.message(Command("stop"))
-    async def stop_command(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            return
-        await db.clear_pending_recipient(message.from_user.id)
-        recent_images.pop(message.from_user.id, None)
-        await message.answer("حالت ارسال متوقف شد. برای ارسال دوباره /send را بفرست.")
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
@@ -318,13 +298,9 @@ async def run() -> None:
                 "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
-            await db.set_pending_recipient(message.from_user.id, settings.admin_id)
-            await message.answer("حالا برای ارسال پیام، آن را دوباره بفرست؛ برای توقف /stop را ارسال کن.")
+            await message.answer("حالا می‌توانی مستقیم پیامت را بفرستی.")
             return
-        recipient_id = await db.get_pending_recipient(message.from_user.id)
-        if recipient_id is None:
-            await message.answer("حالت ارسال فعال نیست. برای شروع /send را بفرست؛ برای توقف هر زمان /stop را ارسال کن.")
-            return
+        recipient_id = settings.admin_id
         if await db.is_blocked(recipient_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
