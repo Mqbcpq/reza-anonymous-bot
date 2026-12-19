@@ -79,7 +79,9 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
             {"role": "system", "content": PERSONA},
             {"role": "user", "content": incoming_text[:6000]},
         ],
-        "chat_template_kwargs": {"enable_thinking": False},
+        # NVIDIA documents reasoning_effort as the supported control for
+        # reasoning mode on this hosted endpoint.
+        "reasoning_effort": "none",
     }
 
     timeout = httpx.Timeout(
@@ -111,7 +113,14 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
                         continue
                     raise last_error
 
-                response.raise_for_status()
+                if response.is_error:
+                    detail = response.text[:1000].replace("\n", " ")
+                    log.error("NVIDIA API rejected request (HTTP %s): %s",
+                              response.status_code, detail)
+                    raise RuntimeError(
+                        f"NVIDIA API HTTP {response.status_code}: {detail}"
+                    )
+
                 data = response.json()
                 choices = data.get("choices") or []
                 if not choices:
