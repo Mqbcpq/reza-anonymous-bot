@@ -286,6 +286,46 @@ async def run() -> None:
     @dp.message(F.chat.type == "private")
     async def anonymous_message(message: Message) -> None:
         if message.from_user.id == settings.admin_id:
+            # Let the owner test image analysis/editing directly in the bot chat.
+            # Owner test images are never forwarded or recorded as anonymous messages.
+            if not message.photo:
+                return
+            if not (settings.gemini_api_key or settings.ai_api_key):
+                await message.answer("کلید پردازش عکس تنظیم نشده است. وضعیت را با /ai_status بررسی کن.")
+                return
+            try:
+                telegram_file = await bot.get_file(message.photo[-1].file_id)
+                photo_stream = await bot.download_file(telegram_file.file_path)
+                photo_bytes = (
+                    photo_stream.getvalue()
+                    if hasattr(photo_stream, "getvalue")
+                    else photo_stream.read()
+                )
+                mime_type = "image/jpeg"
+                owner_prompt = message.caption or ""
+                if is_image_edit_request(owner_prompt):
+                    edited = await generate_image_with_fallback(
+                        settings,
+                        owner_prompt or "این عکس را با حفظ محتوای اصلی بهبود بده.",
+                        image_bytes=photo_bytes,
+                        mime_type=mime_type,
+                    )
+                    await bot.send_photo(
+                        message.chat.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨"
+                    )
+                else:
+                    vision_answer = await generate_vision_reply(
+                        settings,
+                        photo_bytes,
+                        mime_type,
+                        owner_prompt or "این عکس چه چیزی را نشان می‌دهد؟",
+                    )
+                    await message.answer(vision_answer)
+            except Exception as exc:
+                log.exception("owner_photo_test_failed")
+                await message.answer(
+                    f"آزمایش عکس ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}"
+                )
             return
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
