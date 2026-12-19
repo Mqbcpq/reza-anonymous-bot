@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -28,6 +29,8 @@ async def run() -> None:
     market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
+    # Keep only each sender's latest image briefly so a follow-up text can edit it.
+    recent_images: dict[int, tuple[bytes, str, float]] = {}
 
     @dp.message(CommandStart())
     async def start(message: Message) -> None:
@@ -360,6 +363,7 @@ async def run() -> None:
                     photo_stream = await bot.download_file(telegram_file.file_path)
                     photo_bytes = photo_stream.getvalue() if hasattr(photo_stream, "getvalue") else photo_stream.read()
                     mime_type = "image/jpeg"
+                    recent_images[message.from_user.id] = (photo_bytes, mime_type, time.monotonic())
                     if is_image_edit_request(request_text):
                         image_key = (
                             settings.image_api_key.get_secret_value()
@@ -374,6 +378,7 @@ async def run() -> None:
                             mime_type=mime_type,
                         )
                         await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
+                        recent_images.pop(message.from_user.id, None)
                     else:
                         vision_answer = await generate_vision_reply(
                             settings, photo_bytes, mime_type,
@@ -394,6 +399,32 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("photo_failure_admin_notice_delivery_failed")
+            elif (
+                ai_ready
+                and request_text
+                and is_image_edit_request(request_text)
+                and message.from_user.id in recent_images
+                and time.monotonic() - recent_images[message.from_user.id][2] < 900
+            ):
+                try:
+                    original_bytes, original_mime, _saved_at = recent_images[message.from_user.id]
+                    image_key = (
+                        settings.image_api_key.get_secret_value()
+                        if settings.image_api_key
+                        else settings.ai_api_key.get_secret_value()
+                    )
+                    edited = await generate_image(
+                        settings.image_api_url, image_key, request_text,
+                        image_bytes=original_bytes, mime_type=original_mime,
+                    )
+                    await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
+                    recent_images.pop(message.from_user.id, None)
+                except Exception as exc:
+                    log.exception("followup_image_edit_failed")
+                    await bot.send_message(
+                        message.from_user.id,
+                        "ویرایش عکس فعلاً انجام نشد. لطفاً دوباره درخواستت را بفرست."
+                    )
             elif ai_ready and is_image_request(request_text):
                 try:
                     image_key = (
