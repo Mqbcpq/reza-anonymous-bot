@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import random
 
 import httpx
 
@@ -16,42 +18,122 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 برای قول‌دادن، تصمیم مهم، پول، مسائل حقوقی/پزشکی/ایمنی، موضوعات حساس شخصی، یا هر کاری که از طرف علیرضا تعهد ایجاد می‌کند، خودسرانه پاسخ قطعی نده؛ needs_owner را true کن.
 اگر پیام فقط سلام و احوال‌پرسی یا گفتگوی عادی است، طبیعی و کوتاه پاسخ بده.
 فقط متن پیام فعلی را دریافت می‌کنی و نباید وانمود کنی تاریخچه کامل گفتگو را می‌دانی.
-خروجی فقط یک شیء JSON معتبر با دو کلید باشد: reply (رشته فارسی یا هم‌زبان فرستنده) و needs_owner (درست/نادرست). هیچ متن دیگری بیرون JSON ننویس.
+خروجی فقط یک شیء JSON معتبر با دو کلید باشد: reply (رشته فارسی یا هم‌زبان فرستنده) و needs_owner (true یا false). هیچ متن دیگری بیرون JSON ننویس.
 """
+
+RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+
+
+def _extract_text(message: dict) -> str:
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [
+            item.get("text", "")
+            for item in content
+            if isinstance(item, dict) and item.get("type") in {"text", "output_text"}
+        ]
+        return "".join(parts).strip()
+    return ""
+
+
+def _parse_reply(content: str) -> tuple[str, bool]:
+    content = content.strip()
+    if content.startswith("```"):
+        content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+
+    start = content.find("{")
+    if start < 0:
+        raise ValueError("AI provider did not return a JSON object")
+
+    parsed, _ = json.JSONDecoder().raw_decode(content[start:])
+    if not isinstance(parsed, dict):
+        raise ValueError("AI provider returned an invalid JSON object")
+
+    reply = str(parsed.get("reply", "")).strip()
+    needs_owner = parsed.get("needs_owner", False)
+    if not reply:
+        raise ValueError("AI provider returned an empty reply")
+    if not isinstance(needs_owner, bool):
+        needs_owner = str(needs_owner).strip().lower() in {"true", "1", "yes"}
+    return reply[:3500], needs_owner
+
 
 async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, bool]:
     if not settings.ai_api_key:
         raise RuntimeError("AI_API_KEY is not configured")
+
     url = settings.ai_api_base_url.rstrip("/") + "/chat/completions"
     headers = {
         "Authorization": f"Bearer {settings.ai_api_key.get_secret_value()}",
         "Content-Type": "application/json",
+        "Accept": "application/json",
     }
     payload = {
         "model": settings.ai_model,
-        "temperature": 0.6,
+        "temperature": 0.4,
+        "max_tokens": 768,
+        "stream": False,
         "messages": [
             {"role": "system", "content": PERSONA},
             {"role": "user", "content": incoming_text[:6000]},
         ],
+        "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-        response = await client.post(url, headers=headers, json=payload)
-        response.raise_for_status()
-        data = response.json()
-    content = data["choices"][0]["message"]["content"]
-    # NVIDIA's hosted catalog endpoint does not advertise structured-output support;
-    # parse the JSON requested in the system prompt without response_format.
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-    decoder = json.JSONDecoder()
-    start = content.find("{")
-    if start < 0:
-        raise ValueError("AI provider did not return a JSON object")
-    parsed, _ = decoder.raw_decode(content[start:])
-    reply = str(parsed.get("reply", "")).strip()
-    needs_owner = bool(parsed.get("needs_owner", False))
-    if not reply:
-        raise ValueError("AI provider returned an empty reply")
-    return reply[:3500], needs_owner
+
+    timeout = httpx.Timeout(
+        connect=15.0,
+        read=settings.ai_timeout_seconds,
+        write=20.0,
+        pool=15.0,
+    )
+    last_error = None
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for attempt in range(3):
+            try:
+                response = await client.post(url, headers=headers, json=payload)
+                if response.status_code in RETRYABLE_STATUS_CODES:
+                    detail = response.text[:500].replace("\n", " ")
+                    last_error = RuntimeError(
+                        f"NVIDIA API temporary HTTP {response.status_code}: {detail}"
+                    )
+                    if attempt < 2:
+                        retry_after = response.headers.get("Retry-After")
+                        try:
+                            delay = min(max(float(retry_after), 1.0), 20.0) if retry_after else (2 ** attempt) + random.random()
+                        except ValueError:
+                            delay = (2 ** attempt) + random.random()
+                        log.warning("NVIDIA API returned HTTP %s; retry %s/2 in %.1fs",
+                                    response.status_code, attempt + 1, delay)
+                        await asyncio.sleep(delay)
+                        continue
+                    raise last_error
+
+                response.raise_for_status()
+                data = response.json()
+                choices = data.get("choices") or []
+                if not choices:
+                    raise ValueError(
+                        f"NVIDIA API returned no choices (HTTP {response.status_code})"
+                    )
+                message = choices[0].get("message") or {}
+                content = _extract_text(message)
+                if not content:
+                    raise ValueError("NVIDIA API returned an empty message content")
+                return _parse_reply(content)
+
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                last_error = exc
+                if attempt < 2:
+                    delay = (2 ** attempt) + random.random()
+                    log.warning("NVIDIA API connection/timeout error; retry %s/2 in %.1fs: %s",
+                                attempt + 1, delay, type(exc).__name__)
+                    await asyncio.sleep(delay)
+                    continue
+                raise RuntimeError(
+                    f"NVIDIA API unavailable after 3 attempts: {type(exc).__name__}"
+                ) from exc
+
+    raise RuntimeError("NVIDIA API request failed") from last_error
