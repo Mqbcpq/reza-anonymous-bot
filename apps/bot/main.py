@@ -94,11 +94,16 @@ async def run() -> None:
             await message.answer("برای مدیریت AI مخاطبان، از پاسخ دستی یا /ai_resume استفاده کن.")
             return
         disabled = await db.ai_is_disabled_for(message.from_user.id)
-        await message.answer(
-            "پاسخ‌گویی هوش مصنوعی برای پیام‌های تو خاموش است."
-            if disabled else
-            "پاسخ‌گویی هوش مصنوعی برای پیام‌های تو روشن است."
-        )
+        owner_paused = await db.ai_is_paused_for(message.from_user.id)
+        if disabled:
+            status = "هوش مصنوعی را برای پیام‌هایت خاموش کرده‌ای."
+        elif owner_paused:
+            status = "تنظیم شخصی تو روشن است، اما پاسخ‌گویی این گفتگو با پاسخ دستی صاحب ربات موقتاً متوقف شده؛ صاحب ربات باید با Reply و دستور /ai_resume آن را فعال کند."
+        elif not settings.ai_api_key:
+            status = "تنظیم شخصی تو روشن است، اما سرویس AI به‌دلیل تنظیم‌نشدن کلید API در دسترس نیست."
+        else:
+            status = "پاسخ‌گویی هوش مصنوعی برای پیام‌های تو روشن است."
+        await message.answer(status)
 
     @dp.message(Command("my_ai_off"))
     async def my_ai_off(message: Message) -> None:
@@ -120,7 +125,15 @@ async def run() -> None:
         await db.ensure_user(message.from_user.id)
         await db.set_ai_consent(message.from_user.id, True)
         await db.add_audit(message.from_user.id, "user_ai_enabled")
-        await message.answer("پاسخ‌گویی هوش مصنوعی برای پیام‌های تو دوباره روشن شد.")
+        if await db.ai_is_paused_for(message.from_user.id):
+            await message.answer(
+                "تنظیم شخصی AI روشن شد؛ اما صاحب ربات قبلاً در این گفتگو پاسخ دستی داده و AI را متوقف کرده است. "
+                "برای فعال‌شدن پاسخ خودکار، صاحب ربات باید روی پیام تو Reply کند و /ai_resume بفرستد."
+            )
+        elif not settings.ai_api_key:
+            await message.answer("تنظیم شخصی AI روشن شد، اما سرویس تا زمان تنظیم AI_API_KEY در دسترس نیست.")
+        else:
+            await message.answer("پاسخ‌گویی هوش مصنوعی برای پیام‌های تو دوباره روشن شد.")
 
     @dp.message(Command("ai_resume"))
     async def ai_resume(message: Message) -> None:
