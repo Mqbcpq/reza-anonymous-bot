@@ -74,6 +74,8 @@ def test_degraded_primary_uses_documented_fallback(monkeypatch):
     assert needs_owner is False
     assert calls[0]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
     assert calls[1]["model"] == ai.FALLBACK_MODEL
+    assert calls[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in calls[0]
 
 
 def test_fallback_model_does_not_call_itself_again(monkeypatch):
@@ -108,3 +110,25 @@ def test_fallback_model_does_not_call_itself_again(monkeypatch):
         )
 
     assert len(calls) == 1
+
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "پاسخ ساده بدون JSON",
+        '{"reply":"سلام","needs_owner":"false"}',
+        '{"reply":"","needs_owner":false}',
+        '{"reply":"سلام","needs_owner":false} متن اضافه',
+    ],
+)
+def test_malformed_or_unrouted_model_output_fails_closed(content):
+    with pytest.raises(ValueError):
+        ai._parse_reply(content)
+
+
+def test_valid_owner_escalation_is_preserved():
+    assert ai._parse_reply('{"reply":"نیاز به بررسی مدیر","needs_owner":true}') == (
+        "نیاز به بررسی مدیر",
+        True,
+    )
