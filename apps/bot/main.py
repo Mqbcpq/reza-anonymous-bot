@@ -358,8 +358,9 @@ async def run() -> None:
                 f'👤 <a href="tg://user?id={message.from_user.id}">{display_name}</a>'
                 f"{username} · <code>{message.from_user.id}</code>"
             )
+            identity_notice = None
             try:
-                await bot.send_message(
+                identity_notice = await bot.send_message(
                     settings.admin_id,
                     identity_text,
                     parse_mode="HTML",
@@ -367,6 +368,28 @@ async def run() -> None:
                 )
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
+
+            async def notify_owner_ai_replied() -> None:
+                # AI-handled messages are not retained in the owner's chat.
+                # Remove both the copied user message and its identity annotation.
+                for admin_message_id in (
+                    identity_notice.message_id if identity_notice else None,
+                    copied.message_id,
+                ):
+                    if admin_message_id is None:
+                        continue
+                    try:
+                        await bot.delete_message(settings.admin_id, admin_message_id)
+                    except Exception:
+                        log.warning("ai_handled_admin_message_cleanup_failed")
+                try:
+                    await bot.send_message(
+                        settings.admin_id,
+                        "✅ هوش مصنوعی به پیام یک کاربر پاسخ داد؛ محتوای پیام برایت ارسال نشد.",
+                    )
+                except Exception:
+                    log.warning("ai_reply_admin_notice_delivery_failed")
+
             request_text = message.text or message.caption or ""
             ai_ready = (
                 (bool(request_text) or bool(message.photo))
@@ -394,6 +417,7 @@ async def run() -> None:
                             mime_type=mime_type,
                         )
                         await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
+                        await notify_owner_ai_replied()
                         recent_images.pop(message.from_user.id, None)
                     else:
                         vision_answer = await generate_vision_reply(
@@ -401,6 +425,7 @@ async def run() -> None:
                             request_text or "این عکس چه چیزی را نشان می‌دهد؟"
                         )
                         await bot.send_message(message.from_user.id, vision_answer)
+                        await notify_owner_ai_replied()
                 except Exception as exc:
                     log.exception("photo_ai_processing_failed")
                     error_detail = str(exc).lower()
@@ -442,6 +467,7 @@ async def run() -> None:
                         image_bytes=original_bytes, mime_type=original_mime,
                     )
                     await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
+                    await notify_owner_ai_replied()
                     recent_images.pop(message.from_user.id, None)
                 except Exception as exc:
                     log.exception("followup_image_edit_failed")
@@ -462,6 +488,7 @@ async def run() -> None:
                         request_text,
                     )
                     await bot.send_photo(message.from_user.id, photo, caption="تصویر ساخته شد 🎨")
+                    await notify_owner_ai_replied()
                 except Exception as exc:
                     log.exception("image_generation_failed")
                     user_message = "ساخت تصویر فعلاً انجام نشد. لطفاً کمی بعد دوباره امتحان کن."
@@ -494,6 +521,7 @@ async def run() -> None:
                         await bot.send_document(
                             message.from_user.id, document, caption="فایلت آماده شد 📎"
                         )
+                        await notify_owner_ai_replied()
                 except Exception as exc:
                     log.exception("file_generation_failed")
                     await bot.send_message(
@@ -528,6 +556,7 @@ async def run() -> None:
                             message.from_user.id,
                             ai_text,
                         )
+                        await notify_owner_ai_replied()
                 except Exception as exc:
                     log.exception("ai_reply_failed")
                     # Include a bounded diagnostic for the owner so provider errors
