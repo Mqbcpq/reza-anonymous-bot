@@ -52,32 +52,49 @@ def make_text_file(content: str, filename: str) -> BufferedInputFile:
 async def generate_image(
     endpoint: str,
     api_key: str,
-    model: str,
     prompt: str,
 ) -> BufferedInputFile:
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    # NVIDIA-hosted FLUX NIM endpoint. The endpoint URL selects the model.
     payload = {
-        "model": model,
-        "prompt": prompt[:4000],
-        "n": 1,
-        "response_format": "b64_json",
+        "prompt": prompt[:10000],
+        "seed": 0,
+        "steps": 4,
+        "width": 1024,
+        "height": 1024,
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(IMAGE_TIMEOUT_SECONDS)) as client:
         response = await client.post(endpoint, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()
-        image_data = data.get("data") if isinstance(data, dict) else None
-        if not image_data or not isinstance(image_data, list):
-            raise RuntimeError("Image provider returned no image data")
-        first = image_data[0]
-        if isinstance(first, dict) and first.get("b64_json"):
-            raw = base64.b64decode(first["b64_json"], validate=True)
-        elif isinstance(first, dict) and first.get("url"):
-            image_response = await client.get(first["url"])
-            image_response.raise_for_status()
-            raw = image_response.content
-        else:
-            raise RuntimeError("Image provider response had no supported image payload")
+
+    raw = None
+    artifacts = data.get("artifacts") if isinstance(data, dict) else None
+    if isinstance(artifacts, list) and artifacts and isinstance(artifacts[0], dict):
+        encoded = artifacts[0].get("base64")
+        if encoded:
+            raw = base64.b64decode(encoded, validate=True)
+        finish_reason = artifacts[0].get("finishReason")
+        if finish_reason and finish_reason != "SUCCESS":
+            raise RuntimeError(f"Image generation did not finish successfully: {finish_reason}")
+
+    # Also accept the OpenAI-compatible NIM response shape for self-hosted endpoints.
+    if raw is None:
+        items = data.get("data") if isinstance(data, dict) else None
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            encoded = items[0].get("b64_json")
+            if encoded:
+                raw = base64.b64decode(encoded, validate=True)
+            elif items[0].get("url"):
+                async with httpx.AsyncClient(timeout=httpx.Timeout(IMAGE_TIMEOUT_SECONDS)) as client:
+                    image_response = await client.get(items[0]["url"])
+                    image_response.raise_for_status()
+                    raw = image_response.content
+
     if not raw or len(raw) > 20 * 1024 * 1024:
         raise RuntimeError("Generated image was empty or exceeded the 20 MB limit")
-    return BufferedInputFile(raw, filename="generated-image.png")
+    return BufferedInputFile(raw, filename="generated-image.jpg")
