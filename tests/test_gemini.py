@@ -26,7 +26,6 @@ def make_settings():
         database_url=SecretStr("postgresql://user:pass@localhost/db"),
         encryption_key=SecretStr("test-encryption-key"),
         admin_id=1,
-        ai_api_key=SecretStr("nvidia-test-key"),
         gemini_api_key=SecretStr("gemini-test-key"),
     )
 
@@ -109,3 +108,29 @@ def test_gemini_image_generation_extracts_inline_image(monkeypatch):
     assert photo.filename.endswith(".png")
     assert calls[0][0].endswith("/models/gemini-3.1-flash-image:generateContent")
     assert calls[0][2]["generationConfig"]["responseModalities"] == ["TEXT", "IMAGE"]
+
+
+
+def test_gemini_text_reply_uses_structured_output(monkeypatch):
+    calls = []
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, headers, json):
+            calls.append((url, headers, json))
+            return FakeResponse({"candidates": [{"content": {"parts": [{
+                "text": '{"reply":"سلام، خوبی؟","needs_owner":false}'
+            }]}}]})
+    monkeypatch.setattr(ai.httpx, "AsyncClient", FakeAsyncClient)
+    reply, needs_owner = asyncio.run(
+        ai.generate_reply(make_settings(), "سلام", conversation_id="gemini-text-test")
+    )
+    assert reply == "سلام، خوبی؟"
+    assert needs_owner is False
+    assert calls[0][0].endswith("/models/gemini-3.8-flash:generateContent")
+    assert calls[0][1]["x-goog-api-key"] == "gemini-test-key"
+    assert calls[0][2]["generationConfig"]["responseMimeType"] == "application/json"

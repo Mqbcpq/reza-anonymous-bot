@@ -13,7 +13,7 @@ from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
 from core.ai import generate_reply, generate_vision_reply
-from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image_with_fallback
+from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image_with_gemini
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -78,7 +78,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها برای NVIDIA و عکس‌های ارسالی برای تحلیل، ویرایش یا ساخت تصویر ابتدا برای Google Gemini فرستاده می‌شوند. اگر Gemini در دسترس نباشد، پردازش عکس ممکن است به NVIDIA منتقل شود. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
+            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی، تحلیل، ویرایش و تولید تصویر برای Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         await message.answer(
@@ -92,9 +92,9 @@ async def run() -> None:
     async def ai_on(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        if not (settings.ai_api_key or settings.gemini_api_key):
+        if not settings.gemini_api_key:
             await message.answer(
-                "برای فعال‌سازی، کلید AI_API_KEY (برای متن) یا GEMINI_API_KEY (برای عکس) را در Secrets سرویس اجراکننده ثبت کن. "
+                "برای فعال‌سازی، کلید GEMINI_API_KEY را در GitHub Secrets ثبت کن. "
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
@@ -112,8 +112,7 @@ async def run() -> None:
             return
         await message.answer(
             "وضعیت AI: فعال به‌صورت پیش‌فرض\n"
-            f"NVIDIA متن: {'فعال' if settings.ai_api_key else 'تنظیم نشده'}\n"
-            f"Gemini عکس: {'فعال' if settings.gemini_api_key else 'تنظیم نشده'}"
+            f"Gemini برای متن، عکس و تولید تصویر: {'فعال' if settings.gemini_api_key else 'کلید تنظیم نشده'}"
         )
 
     @dp.message(Command("ai_resume"))
@@ -188,7 +187,7 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها برای پاسخ‌گویی به NVIDIA فرستاده می‌شوند. عکس‌های ارسالی برای تحلیل، ویرایش یا ساخت تصویر ابتدا به Google Gemini و در صورت اختلال به NVIDIA فرستاده می‌شوند. "
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی، تحلیل، ویرایش و تولید تصویر به Google Gemini فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
 
@@ -318,7 +317,7 @@ async def run() -> None:
             # Owner test images are never forwarded or recorded as anonymous messages.
             if not message.photo:
                 return
-            if not (settings.gemini_api_key or settings.ai_api_key):
+            if not settings.gemini_api_key:
                 await message.answer("کلید پردازش عکس تنظیم نشده است. وضعیت را با /ai_status بررسی کن.")
                 return
             try:
@@ -332,7 +331,7 @@ async def run() -> None:
                 mime_type = "image/jpeg"
                 owner_prompt = message.caption or ""
                 if is_image_edit_request(owner_prompt):
-                    edited = await generate_image_with_fallback(
+                    edited = await generate_image_with_gemini(
                         settings,
                         owner_prompt or "این عکس را با حفظ محتوای اصلی بهبود بده.",
                         image_bytes=photo_bytes,
@@ -364,7 +363,7 @@ async def run() -> None:
                 "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
                 "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
                 "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-                "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها برای NVIDIA و عکس‌های ارسالی برای تحلیل، ویرایش یا ساخت تصویر ابتدا برای Google Gemini فرستاده می‌شوند. اگر Gemini در دسترس نباشد، پردازش عکس ممکن است به NVIDIA منتقل شود. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی، تحلیل، ویرایش و تولید تصویر برای Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
             await message.answer("حالا می‌توانی مستقیم پیامت را بفرستی.")
@@ -439,9 +438,9 @@ async def run() -> None:
             ai_ready = (
                 (bool(request_text) or bool(message.photo))
                 and not await db.ai_is_paused_for(message.from_user.id)
-                and bool(settings.ai_api_key or settings.gemini_api_key)
+                and bool(settings.gemini_api_key)
             )
-            text_ai_ready = ai_ready and bool(settings.ai_api_key)
+            text_ai_ready = ai_ready and bool(settings.gemini_api_key)
             if ai_ready and message.photo:
                 try:
                     telegram_file = await bot.get_file(message.photo[-1].file_id)
@@ -454,7 +453,7 @@ async def run() -> None:
                         recent_images.pop(oldest_user, None)
                     recent_images[message.from_user.id] = (photo_bytes, mime_type, time.monotonic())
                     if is_image_edit_request(request_text):
-                        edited = await generate_image_with_fallback(
+                        edited = await generate_image_with_gemini(
                             settings,
                             request_text or "حسّن الصورة بشكل طبیعی مع الحفاظ على محتواها الأساسي.",
                             image_bytes=photo_bytes,
@@ -501,7 +500,7 @@ async def run() -> None:
             ):
                 try:
                     original_bytes, original_mime, _saved_at = recent_images[message.from_user.id]
-                    edited = await generate_image_with_fallback(
+                    edited = await generate_image_with_gemini(
                         settings, request_text,
                         image_bytes=original_bytes, mime_type=original_mime,
                     )
@@ -516,7 +515,7 @@ async def run() -> None:
                     )
             elif ai_ready and is_image_request(request_text):
                 try:
-                    photo = await generate_image_with_fallback(
+                    photo = await generate_image_with_gemini(
                         settings,
                         request_text,
                     )
