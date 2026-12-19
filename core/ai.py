@@ -285,3 +285,68 @@ async def generate_reply(
         ]
         _CONVERSATIONS[key] = updated[-12:]
     return reply, needs_owner
+
+
+async def generate_vision_reply(
+    settings: Settings,
+    image_bytes: bytes,
+    mime_type: str,
+    user_prompt: str = "این تصویر را بررسی کن و اگر لازم است درباره آن توضیح بده.",
+) -> str:
+    """Analyze a user-supplied image with NVIDIA's vision-language model."""
+    if not settings.ai_api_key:
+        raise RuntimeError("AI_API_KEY is not configured")
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise ValueError("Input image exceeds the 10 MB limit")
+
+    import base64
+
+    image_data = base64.b64encode(image_bytes).decode("ascii")
+    data_url = f"data:{mime_type};base64,{image_data}"
+    url = settings.ai_api_base_url.rstrip("/") + "/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {settings.ai_api_key.get_secret_value()}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    payload = {
+        "model": FALLBACK_MODEL,
+        "temperature": 0.3,
+        "max_tokens": 900,
+        "stream": False,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "تو یک دستیار فارسی‌زبان هستی. تصویر را با دقت بررسی کن، "
+                    "فقط درباره چیزهایی که واقعاً در تصویر دیده می‌شوند حرف بزن، "
+                    "اگر مطمئن نیستی صریح بگو و اطلاعات هویتی یا حساس افراد را حدس نزن. "
+                    "پاسخ را کوتاه، روشن و مفید بنویس."
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_prompt[:4000]},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            },
+        ],
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=30.0, pool=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(
+            client, url, headers, payload, label="vision"
+        )
+        if response.is_error:
+            detail = response.text[:700].replace("\\n", " ")
+            raise RuntimeError(f"NVIDIA vision API HTTP {response.status_code}: {detail}")
+    data = response.json()
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not choices:
+        raise RuntimeError("NVIDIA vision API returned no choices")
+    answer = _extract_text(choices[0].get("message") or {})
+    if not answer:
+        raise RuntimeError("NVIDIA vision API returned an empty response")
+    return answer[:3500]
