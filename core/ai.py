@@ -23,6 +23,22 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+JSON_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "anonymous_assistant_reply",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "reply": {"type": "string"},
+                "needs_owner": {"type": "boolean"},
+            },
+            "required": ["reply", "needs_owner"],
+            "additionalProperties": False,
+        },
+    },
+}
 MAX_ATTEMPTS = 3
 
 # Short-lived process-local context; message text is not persisted in the database.
@@ -161,6 +177,7 @@ async def generate_reply(
         pool=15.0,
     )
 
+    active_model = payload["model"]
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await _post_with_retries(
             client, url, headers, payload, label="primary"
@@ -177,7 +194,12 @@ async def generate_reply(
                     "NVIDIA model %s is degraded; trying fallback %s",
                     payload["model"], FALLBACK_MODEL,
                 )
-                fallback_payload = {**payload, "model": FALLBACK_MODEL}
+                fallback_payload = {
+                    **payload,
+                    "model": FALLBACK_MODEL,
+                    "response_format": JSON_RESPONSE_FORMAT,
+                }
+                active_model = FALLBACK_MODEL
                 response = await _post_with_retries(
                     client, url, headers, fallback_payload, label="fallback"
                 )
@@ -212,7 +234,49 @@ async def generate_reply(
     if not content:
         raise RuntimeError("NVIDIA API returned an empty message content")
 
-    reply, needs_owner = _parse_reply(content)
+    try:
+        reply, needs_owner = _parse_reply(content)
+    except ValueError:
+        # Nemotron 3 Ultra is not advertised with structured-output support.
+        # If it returns prose instead of the required envelope, retry once on
+        # Nemotron 3.5 Super VL with NVIDIA's documented JSON-schema mode.
+        if active_model == FALLBACK_MODEL:
+            raise
+        log.warning(
+            "NVIDIA model %s returned malformed reply JSON; retrying with "
+            "structured-output model %s",
+            active_model, FALLBACK_MODEL,
+        )
+        fallback_payload = {
+            **payload,
+            "model": FALLBACK_MODEL,
+            "response_format": JSON_RESPONSE_FORMAT,
+        }
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            fallback_response = await _post_with_retries(
+                client, url, headers, fallback_payload, label="format-fallback"
+            )
+        if fallback_response.is_error:
+            detail = fallback_response.text[:1000].replace("\\n", " ")
+            raise RuntimeError(
+                f"NVIDIA API format fallback HTTP "
+                f"{fallback_response.status_code}: {detail}"
+            )
+        try:
+            fallback_data = fallback_response.json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("NVIDIA format fallback returned invalid JSON") from exc
+        fallback_choices = (
+            fallback_data.get("choices") if isinstance(fallback_data, dict) else None
+        )
+        if not fallback_choices:
+            raise RuntimeError("NVIDIA format fallback returned no choices")
+        fallback_message = fallback_choices[0].get("message") or {}
+        fallback_content = _extract_text(fallback_message)
+        if not fallback_content:
+            raise RuntimeError("NVIDIA format fallback returned empty message content")
+        reply, needs_owner = _parse_reply(fallback_content)
+
     if not needs_owner:
         updated = [
             *history,
