@@ -49,9 +49,6 @@ async def run() -> None:
             "وقتی AI توسط صاحب ربات روشن باشد، متن پیام‌های متنی برای سرویس هوش مصنوعی بیرونی هم پردازش می‌شود؛ نام، شناسه و رسانه‌ها برای مدل ارسال نمی‌شوند.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
-        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
-            await message.answer("محدودیت ارسال ساعتی پر شده است.")
-            return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer(
             "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
@@ -170,9 +167,6 @@ async def run() -> None:
         await db.ensure_user(message.from_user.id)
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی ارسال برای این حساب مسدود است.")
-            return
-        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
-            await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer("حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند.")
@@ -316,10 +310,6 @@ async def run() -> None:
         recipient_id = settings.admin_id
         if await db.is_blocked(recipient_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
-            return
-        if not await db.check_rate(cipher.fingerprint(message.from_user.id), settings.rate_limit_per_hour):
-            await db.clear_pending_recipient(message.from_user.id)
-            await message.answer("محدودیت ارسال ساعتی پر شده است.")
             return
         try:
             copied = await bot.copy_message(
