@@ -36,7 +36,7 @@ async def run() -> None:
         if message.from_user.id == settings.admin_id:
             await message.answer(
                 "پنل صاحب ربات فعال است. این ربات ناشناس نیست و مشخصات عمومی فرستنده را به تو نشان می‌دهد.\n"
-                "کنترل AI: /ai_on فعال، /ai_off توقف، /ai_status وضعیت. برای بازگرداندن AI در گفتگوی دستی، روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
+                "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است و نیازی به /ai_on ندارد. اگر در یک گفتگو دستی پاسخ بدهی، AI همان گفتگو موقتاً متوقف می‌شود؛ برای فعال‌سازی دوباره روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
             )
             return
         if await db.is_blocked(message.from_user.id):
@@ -68,23 +68,20 @@ async def run() -> None:
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
-        await db.set_ai_enabled(True)
-        await message.answer("پاسخ‌گویی هوش مصنوعی فعال شد؛ پیام‌های متنی جدید کاربران، تا وقتی AI روشن باشد و گفتگو متوقف نشده باشد، پاسخ خودکار می‌گیرند.")
+        await message.answer("هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ نیازی به /ai_on نیست.")
 
     @dp.message(Command("ai_off"))
     async def ai_off(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        await db.set_ai_enabled(False)
-        await message.answer("هوش مصنوعی متوقف شد؛ از این لحظه پیام‌ها فقط برای پاسخ دستی تو می‌آیند.")
+        await message.answer("خاموش‌کردن سراسری AI حذف شده است. برای توقف AI فقط در یک گفتگو، دستی به همان کاربر Reply بده.")
 
     @dp.message(Command("ai_status"))
     async def ai_status(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        enabled = await db.ai_is_enabled()
         await message.answer(
-            f"وضعیت AI: {'فعال' if enabled else 'خاموش'}\n"
+            "وضعیت AI: فعال به‌صورت پیش‌فرض\n"
             f"کلید API: {'تنظیم شده' if settings.ai_api_key else 'تنظیم نشده'}"
         )
     @dp.message(Command("ai_resume"))
