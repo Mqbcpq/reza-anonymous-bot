@@ -11,8 +11,8 @@ from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
-from core.ai import generate_reply
-from core.artifacts import is_image_request, is_file_request, requested_file_name, make_text_file, generate_image
+from core.ai import generate_reply, generate_vision_reply
+from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -47,7 +47,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "وقتی AI توسط صاحب ربات روشن باشد، متن پیام‌های متنی برای سرویس هوش مصنوعی بیرونی هم پردازش می‌شود؛ نام، شناسه و رسانه‌ها برای مدل ارسال نمی‌شوند.\n"\
+            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
@@ -160,8 +160,8 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. وقتی AI روشن باشد، فقط متن پیام‌های متنی برای سرویس هوش مصنوعی بیرونی ارسال می‌شود؛ "
-            "رسانه‌ها برای مدل ارسال نمی‌شوند. برای توقف پاسخ‌گویی، صاحب ربات می‌تواند از /ai_off استفاده کند."
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی یا ویرایش، به سرویس هوش مصنوعی NVIDIA فرستاده می‌شوند. "
+            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
 
     @dp.message(Command("send"))
@@ -305,7 +305,7 @@ async def run() -> None:
                 "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
                 "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
                 "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-                "وقتی AI توسط صاحب ربات روشن باشد، متن پیام‌های متنی برای سرویس هوش مصنوعی بیرونی هم پردازش می‌شود؛ نام، شناسه و رسانه‌ها برای مدل ارسال نمی‌شوند.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
             return
@@ -351,13 +351,53 @@ async def run() -> None:
                 )
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
+            request_text = message.text or message.caption or ""
             ai_ready = (
-                bool(message.text)
-                and await db.ai_is_enabled()
+                (bool(request_text) or bool(message.photo))
                 and not await db.is_ai_paused_for(message.from_user.id)
                 and bool(settings.ai_api_key)
             )
-            if ai_ready and is_image_request(message.text):
+            if ai_ready and message.photo:
+                try:
+                    telegram_file = await bot.get_file(message.photo[-1].file_id)
+                    photo_stream = await bot.download_file(telegram_file.file_path)
+                    photo_bytes = photo_stream.getvalue() if hasattr(photo_stream, "getvalue") else photo_stream.read()
+                    mime_type = "image/jpeg"
+                    if is_image_edit_request(request_text):
+                        image_key = (
+                            settings.image_api_key.get_secret_value()
+                            if settings.image_api_key
+                            else settings.ai_api_key.get_secret_value()
+                        )
+                        edited = await generate_image(
+                            settings.image_api_url,
+                            image_key,
+                            request_text or "حسّن الصورة بشكل طبيعي مع الحفاظ على محتواها الأساسي.",
+                            image_bytes=photo_bytes,
+                            mime_type=mime_type,
+                        )
+                        await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
+                    else:
+                        vision_answer = await generate_vision_reply(
+                            settings, photo_bytes, mime_type,
+                            request_text or "این عکس چه چیزی را نشان می‌دهد؟"
+                        )
+                        await bot.send_message(message.from_user.id, vision_answer)
+                except Exception as exc:
+                    log.exception("photo_ai_processing_failed")
+                    await bot.send_message(
+                        message.from_user.id,
+                        "پردازش عکس فعلاً انجام نشد. ممکن است سرویس هوش مصنوعی یا دسترسی API در دسترس نباشد."
+                    )
+                    try:
+                        await bot.send_message(
+                            settings.admin_id,
+                            f"⚠️ پردازش عکس ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}",
+                            reply_to_message_id=copied.message_id,
+                        )
+                    except Exception:
+                        log.warning("photo_failure_admin_notice_delivery_failed")
+            elif ai_ready and is_image_request(request_text):
                 try:
                     image_key = (
                         settings.image_api_key.get_secret_value()
@@ -382,12 +422,12 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("image_failure_admin_notice_delivery_failed")
-            elif ai_ready and is_file_request(message.text):
+            elif ai_ready and is_file_request(request_text):
                 try:
                     file_prompt = (
                         "برای درخواست زیر محتوای کامل و آماده استفاده فایل را تولید کن. "
                         "فقط محتوای فایل را در پاسخ قرار بده؛ مقدمه و توضیح اضافه ننویس.\n\n"
-                        + message.text[:5000]
+                        + request_text[:5000]
                     )
                     file_text, needs_owner = await generate_reply(
                         settings, file_prompt, conversation_id=message.from_user.id
@@ -398,7 +438,7 @@ async def run() -> None:
                             "برای آماده‌کردن این فایل، مدیر ربات باید درخواست را بررسی کند.",
                         )
                     else:
-                        document = make_text_file(file_text, requested_file_name(message.text))
+                        document = make_text_file(file_text, requested_file_name(request_text))
                         await bot.send_document(
                             message.from_user.id, document, caption="فایلت آماده شد 📎"
                         )
@@ -416,15 +456,10 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("file_failure_admin_notice_delivery_failed")
-            elif (
-                message.text
-                and await db.ai_is_enabled()
-                and not await db.is_ai_paused_for(message.from_user.id)
-                and settings.ai_api_key
-            ):
+            elif ai_ready and request_text:
                 try:
                     ai_text, needs_owner = await generate_reply(
-                        settings, message.text, conversation_id=message.from_user.id
+                        settings, request_text, conversation_id=message.from_user.id
                     )
                     if needs_owner:
                         await bot.send_message(
