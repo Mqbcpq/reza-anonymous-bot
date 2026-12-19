@@ -182,3 +182,34 @@ def test_malformed_primary_uses_json_schema_fallback(monkeypatch):
     assert calls[0]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
     assert calls[1]["model"] == ai.FALLBACK_MODEL
     assert calls[1]["response_format"] == ai.JSON_RESPONSE_FORMAT
+
+
+def test_temporary_provider_outage_retries_up_to_configured_attempts(monkeypatch):
+    calls = []
+    responses = [
+        FakeResponse(503, '{"error":"temporary outage"}')
+        for _ in range(ai.MAX_ATTEMPTS - 1)
+    ] + [FakeResponse(200, "", {"ok": True})]
+
+    class FakeAsyncClient:
+        async def post(self, url, headers, json):
+            calls.append(url)
+            return responses.pop(0)
+
+    async def no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(ai.asyncio, "sleep", no_wait)
+
+    response = asyncio.run(
+        ai._post_with_retries(
+            FakeAsyncClient(),
+            "https://example.invalid/chat/completions",
+            {},
+            {},
+            label="vision",
+        )
+    )
+
+    assert response.status_code == 200
+    assert len(calls) == ai.MAX_ATTEMPTS
