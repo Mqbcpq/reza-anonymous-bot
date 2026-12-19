@@ -372,7 +372,7 @@ async def run() -> None:
                     else:
                         await bot.send_message(
                             message.from_user.id,
-                            "🤖 پاسخ دستیار هوش مصنوعی علیرضا:\n" + ai_text,
+                            ai_text,
                         )
                 except Exception as exc:
                     log.exception("ai_reply_failed")
