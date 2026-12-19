@@ -130,8 +130,8 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
                         response.status_code == 400
                         and "DEGRADED function cannot be invoked" in detail
                     )
-                    if is_degraded and payload["model"] != "nvidia/nemotron-3-super-120b-a12b":
-                        fallback_model = "nvidia/nemotron-3-super-120b-a12b"
+                    if is_degraded and payload["model"] != "nvidia/nemotron-3.5-super-vl-120b-a12b":
+                        fallback_model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
                         log.warning(
                             "NVIDIA model %s is degraded; retrying once with fallback %s",
                             payload["model"], fallback_model,
