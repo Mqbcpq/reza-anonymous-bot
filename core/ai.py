@@ -74,7 +74,7 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     if start < 0:
         raise ValueError("AI response did not contain the required JSON object")
     if candidate[:start].strip():
-        raise ValueError("NVIDIA response contained text before the JSON object")
+        raise ValueError("AI response contained text before the JSON object")
 
     try:
         parsed, end = json.JSONDecoder().raw_decode(candidate[start:])
@@ -84,7 +84,7 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     if candidate[start + end:].strip():
         raise ValueError("NVIDIA response contained text outside the JSON object")
     if not isinstance(parsed, dict):
-        raise ValueError("NVIDIA response JSON was not an object")
+        raise ValueError("AI response JSON was not an object")
     if not isinstance(parsed.get("reply"), str) or not parsed["reply"].strip():
         raise ValueError("NVIDIA response JSON did not contain a non-empty reply")
     if not isinstance(parsed.get("needs_owner"), bool):
@@ -107,7 +107,7 @@ async def _post_with_retries(
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             if attempt == MAX_ATTEMPTS - 1:
                 raise RuntimeError(
-                    f"Gemini API {label} unavailable after {MAX_ATTEMPTS} attempts: "
+                    f"AI API {label} unavailable after {MAX_ATTEMPTS} attempts: "
                     f"{type(exc).__name__}"
                 ) from exc
             delay = (2 ** attempt) + random.random()
@@ -124,7 +124,7 @@ async def _post_with_retries(
         if attempt == MAX_ATTEMPTS - 1:
             detail = response.text[:700].replace("\n", " ")
             raise RuntimeError(
-                f"Gemini API {label} temporary HTTP {response.status_code}: {detail}"
+                f"AI API {label} temporary HTTP {response.status_code}: {detail}"
             )
 
         retry_after = response.headers.get("Retry-After")
