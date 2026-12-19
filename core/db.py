@@ -22,6 +22,17 @@ class Database:
             raise RuntimeError("Database pool is not initialized")
         return self.pool
 
+
+    async def cleanup_expired_data(self) -> None:
+        """Remove expired routing metadata and old rate-limit counters; never store message bodies."""
+        pool = self.require_pool()
+        await pool.execute(
+            "DELETE FROM reply_routes_v3 WHERE expires_at <= now()"
+        )
+        await pool.execute(
+            "DELETE FROM message_events WHERE created_at < now() - interval '7 days'"
+        )
+
     async def ensure_user(self, user_id: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO app_users(user_id) VALUES($1)
