@@ -79,14 +79,14 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     try:
         parsed, end = json.JSONDecoder().raw_decode(candidate[start:])
     except json.JSONDecodeError as exc:
-        raise ValueError("NVIDIA response contained invalid JSON") from exc
+        raise ValueError("AI response contained invalid JSON") from exc
 
     if candidate[start + end:].strip():
         raise ValueError("NVIDIA response contained text outside the JSON object")
     if not isinstance(parsed, dict):
         raise ValueError("AI response JSON was not an object")
     if not isinstance(parsed.get("reply"), str) or not parsed["reply"].strip():
-        raise ValueError("NVIDIA response JSON did not contain a non-empty reply")
+        raise ValueError("AI response JSON did not contain a non-empty reply")
     if not isinstance(parsed.get("needs_owner"), bool):
         raise ValueError("NVIDIA response JSON did not contain a boolean needs_owner")
 
