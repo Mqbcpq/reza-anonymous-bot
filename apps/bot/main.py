@@ -106,6 +106,7 @@ async def run() -> None:
             return
         await db.ensure_user(message.from_user.id)
         await db.set_ai_consent(message.from_user.id, False)
+        recent_images.pop(message.from_user.id, None)
         await db.add_audit(message.from_user.id, "user_ai_disabled")
         await message.answer(
             "هوش مصنوعی برای پیام‌های تو خاموش شد. پیام‌ها همچنان طبق توضیح حریم خصوصی برای صاحب ربات ارسال می‌شوند. "
