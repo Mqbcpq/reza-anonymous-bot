@@ -117,6 +117,7 @@ def test_fallback_model_does_not_call_itself_again(monkeypatch):
     "content",
     [
         "پاسخ ساده بدون JSON",
+        'پاسخ نهایی: {"reply":"سلام","needs_owner":false}',
         '{"reply":"سلام","needs_owner":"false"}',
         '{"reply":"","needs_owner":false}',
         '{"reply":"سلام","needs_owner":false} متن اضافه',
