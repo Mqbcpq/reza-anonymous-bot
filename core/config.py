@@ -17,8 +17,7 @@ class Settings(BaseSettings):
     ai_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
     ai_api_base_url: str = "https://integrate.api.nvidia.com/v1"
     ai_timeout_seconds: float = Field(default=90, ge=10, le=180)
-    image_api_url: str | None = None
+    image_api_url: str = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b"
     image_api_key: SecretStr | None = None
-    image_model: str = "qwen-image-2512"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
