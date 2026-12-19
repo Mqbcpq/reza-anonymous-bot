@@ -178,6 +178,54 @@ class Database:
         )
 
 
+
+    async def has_ai_consent(self, user_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT enabled FROM ai_user_consents WHERE user_id=$1", user_id
+        )
+        return bool(row and row["enabled"])
+
+    async def set_ai_consent(self, user_id: int, enabled: bool) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO ai_user_consents(user_id, enabled, updated_at)
+               VALUES($1,$2,now())
+               ON CONFLICT(user_id) DO UPDATE
+               SET enabled=EXCLUDED.enabled, updated_at=now()""",
+            user_id, enabled,
+        )
+
+    async def ai_is_enabled(self) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT enabled FROM ai_runtime_settings WHERE id=1"
+        )
+        return bool(row and row["enabled"])
+
+    async def set_ai_enabled(self, enabled: bool) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO ai_runtime_settings(id, enabled, updated_at)
+               VALUES(1,$1,now())
+               ON CONFLICT(id) DO UPDATE SET enabled=EXCLUDED.enabled, updated_at=now()""",
+            enabled,
+        )
+
+    async def ai_is_paused_for(self, user_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT 1 FROM ai_paused_users WHERE user_id=$1", user_id
+        )
+        return row is not None
+
+    async def pause_ai_for_user(self, user_id: int) -> None:
+        await self.require_pool().execute(
+            """INSERT INTO ai_paused_users(user_id) VALUES($1)
+               ON CONFLICT(user_id) DO UPDATE SET paused_at=now()""",
+            user_id,
+        )
+
+    async def resume_ai_for_user(self, user_id: int) -> None:
+        await self.require_pool().execute(
+            "DELETE FROM ai_paused_users WHERE user_id=$1", user_id
+        )
+
     async def dashboard_overview(self) -> dict:
         pool = self.require_pool()
         row = await pool.fetchrow(
