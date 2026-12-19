@@ -13,7 +13,7 @@ from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
 from core.ai import generate_reply, generate_vision_reply
-from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image
+from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image_with_fallback
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -50,7 +50,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\n"\
+            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن‌ها برای NVIDIA و عکس‌های ارسالی برای تحلیل، ویرایش یا ساخت تصویر ابتدا برای Google Gemini فرستاده می‌شوند. اگر Gemini در دسترس نباشد، پردازش عکس ممکن است به NVIDIA منتقل شود. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         await message.answer(
@@ -64,7 +64,7 @@ async def run() -> None:
     async def ai_on(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        if not settings.ai_api_key:
+        if not (settings.ai_api_key or settings.gemini_api_key):
             await message.answer(
                 "برای فعال‌سازی، ابتدا AI_API_KEY را در بخش Secrets سرویس اجراکننده (GitHub Actions یا Render) ثبت کن. "
                 "کلید را داخل چت یا GitHub قرار نده."
@@ -159,7 +159,7 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی یا ویرایش، به سرویس هوش مصنوعی NVIDIA فرستاده می‌شوند. "
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها برای پاسخ‌گویی به NVIDIA فرستاده می‌شوند. عکس‌های ارسالی برای تحلیل، ویرایش یا ساخت تصویر ابتدا به Google Gemini و در صورت اختلال به NVIDIA فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
 
@@ -370,8 +370,9 @@ async def run() -> None:
             ai_ready = (
                 (bool(request_text) or bool(message.photo))
                 and not await db.ai_is_paused_for(message.from_user.id)
-                and bool(settings.ai_api_key)
+                and bool(settings.ai_api_key or settings.gemini_api_key)
             )
+            text_ai_ready = ai_ready and bool(settings.ai_api_key)
             if ai_ready and message.photo:
                 try:
                     telegram_file = await bot.get_file(message.photo[-1].file_id)
@@ -380,15 +381,9 @@ async def run() -> None:
                     mime_type = "image/jpeg"
                     recent_images[message.from_user.id] = (photo_bytes, mime_type, time.monotonic())
                     if is_image_edit_request(request_text):
-                        image_key = (
-                            settings.image_api_key.get_secret_value()
-                            if settings.image_api_key
-                            else settings.ai_api_key.get_secret_value()
-                        )
-                        edited = await generate_image(
-                            settings.image_api_url,
-                            image_key,
-                            request_text or "حسّن الصورة بشكل طبيعي مع الحفاظ على محتواها الأساسي.",
+                        edited = await generate_image_with_fallback(
+                            settings,
+                            request_text or "حسّن الصورة بشكل طبیعی مع الحفاظ على محتواها الأساسي.",
                             image_bytes=photo_bytes,
                             mime_type=mime_type,
                         )
@@ -433,13 +428,8 @@ async def run() -> None:
             ):
                 try:
                     original_bytes, original_mime, _saved_at = recent_images[message.from_user.id]
-                    image_key = (
-                        settings.image_api_key.get_secret_value()
-                        if settings.image_api_key
-                        else settings.ai_api_key.get_secret_value()
-                    )
-                    edited = await generate_image(
-                        settings.image_api_url, image_key, request_text,
+                    edited = await generate_image_with_fallback(
+                        settings, request_text,
                         image_bytes=original_bytes, mime_type=original_mime,
                     )
                     await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
@@ -453,14 +443,8 @@ async def run() -> None:
                     )
             elif ai_ready and is_image_request(request_text):
                 try:
-                    image_key = (
-                        settings.image_api_key.get_secret_value()
-                        if settings.image_api_key
-                        else settings.ai_api_key.get_secret_value()
-                    )
-                    photo = await generate_image(
-                        settings.image_api_url,
-                        image_key,
+                    photo = await generate_image_with_fallback(
+                        settings,
                         request_text,
                     )
                     await bot.send_photo(message.from_user.id, photo, caption="تصویر ساخته شد 🎨")
@@ -477,7 +461,7 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("image_failure_admin_notice_delivery_failed")
-            elif ai_ready and is_file_request(request_text):
+            elif text_ai_ready and is_file_request(request_text):
                 try:
                     file_prompt = (
                         "برای درخواست زیر محتوای کامل و آماده استفاده فایل را تولید کن. "
@@ -512,7 +496,7 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("file_failure_admin_notice_delivery_failed")
-            elif ai_ready and request_text:
+            elif text_ai_ready and request_text:
                 try:
                     ai_text, needs_owner = await generate_reply(
                         settings, request_text, conversation_id=message.from_user.id
