@@ -12,7 +12,6 @@ from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
 from core.ai import generate_reply
-from core.ai import generate_reply
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -57,14 +56,7 @@ async def run() -> None:
             "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
             "برای لغو، /stop را بفرست."
         )
-        await message.answer(
-            "اختیاری: آیا اجازه می‌دهی متن پیام‌هایت برای ساخت پاسخ خودکار به یک سرویس هوش مصنوعی بیرونی ارسال شود؟ "
-            "نام، شناسه تلگرام و رسانه‌ها برای مدل فرستاده نمی‌شوند. می‌توانی بعداً با /ai_stop رضایت را لغو کنی.",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="اجازه می‌دهم", callback_data="ai_consent:on"),
-                InlineKeyboardButton(text="اجازه نمی‌دهم", callback_data="ai_consent:off"),
-            ]]),
-        )
+
 
 
     @dp.message(Command("ai_on"))
@@ -78,7 +70,7 @@ async def run() -> None:
             )
             return
         await db.set_ai_enabled(True)
-        await message.answer("پاسخ‌گویی هوش مصنوعی فعال شد. فقط کاربران دارای رضایت قبلی پاسخ خودکار می‌گیرند.")
+        await message.answer("پاسخ‌گویی هوش مصنوعی فعال شد؛ پیام‌های متنی جدید کاربران، تا وقتی AI روشن باشد و گفتگو متوقف نشده باشد، پاسخ خودکار می‌گیرند.")
 
     @dp.message(Command("ai_off"))
     async def ai_off(message: Message) -> None:
@@ -115,47 +107,6 @@ async def run() -> None:
         except Exception:
             await message.answer("فعال‌سازی دوباره انجام نشد.")
 
-    @dp.message(Command("ai_consent"))
-    async def ai_consent_command(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            await message.answer("این گزینه برای فرستندگان است.")
-            return
-        await message.answer(
-            "اگر مایل هستی متن پیام‌هایت علاوه بر ارسال به صاحب ربات، برای ساخت پاسخ توسط سرویس هوش مصنوعی بیرونی پردازش شود، انتخاب کن. "
-            "فقط متن پیام فرستاده می‌شود؛ نام، شناسه تلگرام و رسانه‌ها برای مدل ارسال نمی‌شوند.",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="اجازه می‌دهم", callback_data="ai_consent:on"),
-                InlineKeyboardButton(text="اجازه نمی‌دهم", callback_data="ai_consent:off"),
-            ]]),
-        )
-
-    @dp.callback_query(F.data.startswith("ai_consent:"))
-    async def ai_consent_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id == settings.admin_id:
-            await callback.answer("این گزینه برای فرستندگان است.", show_alert=True)
-            return
-        enabled = callback.data == "ai_consent:on"
-        await db.ensure_user(callback.from_user.id)
-        await db.set_ai_consent(callback.from_user.id, enabled)
-        if callback.message:
-            if enabled:
-                await callback.message.edit_text(
-                    "رضایتت ثبت شد. اگر صاحب ربات AI را فعال کرده باشد، پیام‌های متنی‌ات می‌توانند پاسخ خودکار بگیرند. "
-                    "هر زمان خواستی با /ai_stop رضایت را لغو کن."
-                )
-            else:
-                await callback.message.edit_text("رضایت پردازش هوش مصنوعی ثبت نشد؛ پیام‌ها فقط برای پاسخ دستی صاحب ربات می‌روند.")
-        await callback.answer()
-
-    @dp.message(Command("ai_stop"))
-    async def ai_stop(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            await message.answer("برای توقف سراسری از /ai_off استفاده کن.")
-            return
-        await db.ensure_user(message.from_user.id)
-        await db.set_ai_consent(message.from_user.id, False)
-        await message.answer("رضایت پردازش هوش مصنوعی لغو شد. پیام‌ها فقط برای پاسخ دستی صاحب ربات می‌روند.")
-
     @dp.message(Command("help"))
     async def help_command(message: Message) -> None:
         await message.answer(
@@ -165,8 +116,6 @@ async def run() -> None:
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
-            "/ai_consent — انتخاب رضایت برای پاسخ AI\n"
-            "/ai_stop — لغو رضایت AI\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
@@ -212,8 +161,8 @@ async def run() -> None:
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
-            "در صورت رضایت، فقط متن پیام برای سرویس هوش مصنوعی بیرونی ارسال می‌شود؛ نام، شناسه و رسانه‌ها ارسال نمی‌شوند. "
-            "با /ai_stop می‌توانی رضایت را لغو کنی."
+            "وقتی AI توسط صاحب ربات روشن باشد، متن پیام‌های متنی برای سرویس هوش مصنوعی بیرونی ارسال می‌شود؛ "
+            "نام، شناسه تلگرام و رسانه‌ها برای مدل ارسال نمی‌شوند. برای توقف پاسخ‌گویی، صاحب ربات می‌تواند از /ai_off استفاده کند."
         )
 
     @dp.message(Command("send"))
@@ -412,7 +361,6 @@ async def run() -> None:
             if (
                 message.text
                 and await db.ai_is_enabled()
-                and await db.has_ai_consent(message.from_user.id)
                 and not await db.ai_is_paused_for(message.from_user.id)
                 and settings.ai_api_key
             ):
