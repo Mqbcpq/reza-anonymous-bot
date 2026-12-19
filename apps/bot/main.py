@@ -384,12 +384,15 @@ async def run() -> None:
                             message.from_user.id,
                             "🤖 پاسخ دستیار هوش مصنوعی علیرضا:\n" + ai_text,
                         )
-                except Exception:
+                except Exception as exc:
                     log.exception("ai_reply_failed")
+                    # Include a bounded diagnostic for the owner so provider errors
+                    # are actionable; never include request headers or API secrets.
+                    diagnostic = f"{type(exc).__name__}: {str(exc)[:700]}"
                     try:
                         await bot.send_message(
                             settings.admin_id,
-                            "⚠️ پاسخ خودکار AI ساخته نشد؛ این گفتگو را دستی بررسی کن.",
+                            "⚠️ پاسخ خودکار AI ساخته نشد. علت فنی:\n" + diagnostic,
                             reply_to_message_id=copied.message_id,
                         )
                     except Exception:
