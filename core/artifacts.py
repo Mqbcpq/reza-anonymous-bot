@@ -85,7 +85,6 @@ async def generate_image(
     }
     payload = {
         "prompt": prompt[:10000],
-        "seed": 0,
         "steps": 4,
         "width": 1024,
         "height": 1024,
@@ -99,7 +98,12 @@ async def generate_image(
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(IMAGE_TIMEOUT_SECONDS)) as client:
         response = await client.post(endpoint, headers=headers, json=payload)
-        response.raise_for_status()
+        if response.is_error:
+            # Include NVIDIA's validation detail so future API schema errors are diagnosable.
+            detail = response.text[:1200].replace(api_key, "[REDACTED]")
+            raise RuntimeError(
+                f"NVIDIA image API returned HTTP {response.status_code}: {detail}"
+            )
         data = response.json()
 
     raw = None
