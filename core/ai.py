@@ -287,66 +287,166 @@ async def generate_reply(
     return reply, needs_owner
 
 
+async def _generate_gemini_vision_reply(
+    settings: Settings,
+    image_bytes: bytes,
+    mime_type: str,
+    user_prompt: str,
+) -> str:
+    import base64
+
+    api_key = settings.gemini_api_key.get_secret_value()
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + settings.gemini_vision_model
+        + ":generateContent"
+    )
+    payload = {
+        "contents": [{
+            "role": "user",
+            "parts": [
+                {
+                    "text": (
+                        "تو یک دستیار فارسی‌زبان هستی. تصویر را با دقت بررسی کن، "
+                        "فقط درباره چیزهایی که واقعاً دیده می‌شوند حرف بزن، "
+                        "اگر مطمئن نیستی صریح بگو و هویت یا اطلاعات حساس افراد را حدس نزن. "
+                        "پاسخ کوتاه، روشن و مفید بده.\n\n"
+                        + user_prompt[:4000]
+                    )
+                },
+                {
+                    "inlineData": {
+                        "mimeType": mime_type,
+                        "data": base64.b64encode(image_bytes).decode("ascii"),
+                    }
+                },
+            ],
+        }],
+    }
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    timeout = httpx.Timeout(
+        connect=15.0,
+        read=settings.ai_timeout_seconds,
+        write=30.0,
+        pool=15.0,
+    )
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(
+            client, url, headers, payload, label="Gemini vision"
+        )
+        if response.is_error:
+            detail = response.text[:700].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(
+                f"Gemini vision API HTTP {response.status_code}: {detail}"
+            )
+    try:
+        data = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Gemini vision API returned invalid JSON") from exc
+
+    candidates = data.get("candidates") if isinstance(data, dict) else None
+    if not candidates:
+        feedback = data.get("promptFeedback") if isinstance(data, dict) else None
+        raise RuntimeError(f"Gemini vision returned no candidate: {str(feedback or data)[:400]}")
+    content = (candidates[0].get("content") or {}) if isinstance(candidates[0], dict) else {}
+    parts = content.get("parts") or []
+    answer = " ".join(
+        part.get("text", "").strip()
+        for part in parts
+        if isinstance(part, dict) and part.get("text")
+    ).strip()
+    if not answer:
+        raise RuntimeError("Gemini vision API returned an empty text response")
+    return answer[:3500]
+
+
 async def generate_vision_reply(
     settings: Settings,
     image_bytes: bytes,
     mime_type: str,
     user_prompt: str = "این تصویر را بررسی کن و اگر لازم است درباره آن توضیح بده.",
 ) -> str:
-    """Analyze a user-supplied image with NVIDIA's vision-language model."""
-    if not settings.ai_api_key:
-        raise RuntimeError("AI_API_KEY is not configured")
+    """Analyze an image with Gemini first and NVIDIA as a resilience fallback."""
     if len(image_bytes) > 10 * 1024 * 1024:
         raise ValueError("Input image exceeds the 10 MB limit")
 
-    import base64
+    failures = []
+    if settings.gemini_api_key:
+        try:
+            return await _generate_gemini_vision_reply(
+                settings, image_bytes, mime_type, user_prompt
+            )
+        except Exception as exc:
+            failures.append(f"Gemini: {type(exc).__name__}: {str(exc)[:350]}")
+            log.warning("Gemini image analysis failed; trying NVIDIA fallback")
 
-    image_data = base64.b64encode(image_bytes).decode("ascii")
-    data_url = f"data:{mime_type};base64,{image_data}"
-    url = settings.ai_api_base_url.rstrip("/") + "/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {settings.ai_api_key.get_secret_value()}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    payload = {
-        "model": FALLBACK_MODEL,
-        "temperature": 0.3,
-        "max_tokens": 900,
-        "stream": False,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "تو یک دستیار فارسی‌زبان هستی. تصویر را با دقت بررسی کن، "
-                    "فقط درباره چیزهایی که واقعاً در تصویر دیده می‌شوند حرف بزن، "
-                    "اگر مطمئن نیستی صریح بگو و اطلاعات هویتی یا حساس افراد را حدس نزن. "
-                    "پاسخ را کوتاه، روشن و مفید بنویس."
-                ),
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": user_prompt[:4000]},
-                    {"type": "image_url", "image_url": {"url": data_url}},
+    if settings.ai_api_key:
+        try:
+            import base64
+
+            image_data = base64.b64encode(image_bytes).decode("ascii")
+            data_url = f"data:{mime_type};base64,{image_data}"
+            url = settings.ai_api_base_url.rstrip("/") + "/chat/completions"
+            headers = {
+                "Authorization": f"Bearer {settings.ai_api_key.get_secret_value()}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+            payload = {
+                "model": FALLBACK_MODEL,
+                "temperature": 0.3,
+                "max_tokens": 900,
+                "stream": False,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "تو یک دستیار فارسی‌زبان هستی. تصویر را با دقت بررسی کن، "
+                            "فقط درباره چیزهایی که واقعاً در تصویر دیده می‌شوند حرف بزن، "
+                            "اگر مطمئن نیستی صریح بگو و اطلاعات هویتی یا حساس افراد را حدس نزن. "
+                            "پاسخ را کوتاه، روشن و مفید بنویس."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_prompt[:4000]},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    },
                 ],
-            },
-        ],
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
-    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=30.0, pool=15.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await _post_with_retries(
-            client, url, headers, payload, label="vision"
-        )
-        if response.is_error:
-            detail = response.text[:700].replace("\\n", " ")
-            raise RuntimeError(f"NVIDIA vision API HTTP {response.status_code}: {detail}")
-    data = response.json()
-    choices = data.get("choices") if isinstance(data, dict) else None
-    if not choices:
-        raise RuntimeError("NVIDIA vision API returned no choices")
-    answer = _extract_text(choices[0].get("message") or {})
-    if not answer:
-        raise RuntimeError("NVIDIA vision API returned an empty response")
-    return answer[:3500]
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+            timeout = httpx.Timeout(
+                connect=15.0,
+                read=settings.ai_timeout_seconds,
+                write=30.0,
+                pool=15.0,
+            )
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await _post_with_retries(
+                    client, url, headers, payload, label="NVIDIA vision fallback"
+                )
+                if response.is_error:
+                    detail = response.text[:700].replace("\\n", " ")
+                    raise RuntimeError(
+                        f"NVIDIA vision API HTTP {response.status_code}: {detail}"
+                    )
+            data = response.json()
+            choices = data.get("choices") if isinstance(data, dict) else None
+            if not choices:
+                raise RuntimeError("NVIDIA vision API returned no choices")
+            answer = _extract_text(choices[0].get("message") or {})
+            if not answer:
+                raise RuntimeError("NVIDIA vision API returned an empty response")
+            return answer[:3500]
+        except Exception as exc:
+            failures.append(f"NVIDIA: {type(exc).__name__}: {str(exc)[:350]}")
+
+    if not failures:
+        raise RuntimeError("No image-analysis API key is configured")
+    raise RuntimeError("Image analysis failed. " + " | ".join(failures))
