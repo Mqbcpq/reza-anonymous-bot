@@ -12,7 +12,7 @@ Telegram messaging bot that forwards messages to its owner with a clear sender-i
 2. Install dependencies: `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`.
 4. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
-5. Apply migrations `001` through `006` in order (migration `006` adds AI consent and per-chat manual pause state).
+5. Apply migrations `001` through `006` in order (migration `006` adds AI runtime and per-chat manual pause state).
 6. Start the bot: `python -m apps.bot.main`.
 7. Start the broadcast worker separately: `python -m apps.worker.broadcast`.
 8. Start the API: `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000`.
@@ -27,7 +27,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
-- Optional AI replies: senders must explicitly opt in with `/ai_consent`; the owner controls global AI with `/ai_on` and `/ai_off`, can inspect `/ai_status`, and can resume a manually paused chat with `/ai_resume` as a reply to its message. Any owner reply automatically pauses AI for that sender.
+- Optional AI replies: when the owner enables AI with `/ai_on`, new text messages can receive automatic replies without a per-sender consent command. The bot discloses in `/privacy` that message text may be processed by the external AI provider while AI is enabled. The owner can stop AI globally with `/ai_off`, inspect `/ai_status`, and resume a manually paused chat with `/ai_resume` as a reply to its message. Any owner reply automatically pauses AI for that sender.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
@@ -44,7 +44,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
 - Phone number and email are not automatically provided by Telegram's Bot API.
 - Message text, captions, and media are not stored in application tables or application logs.
-- AI is disabled by default. If enabled, only text from senders who explicitly opt in is sent to the configured external AI provider; sender names, Telegram IDs, and media are not sent. The AI receives only the current message, not stored conversation history. The provider may process the text under its own terms.
+- AI is disabled by default. When the owner enables it, text messages from users may be sent to the configured external AI provider; sender names, Telegram IDs, and media are not sent. The bot discloses this in `/privacy`. The AI receives only the current message, not stored conversation history. The provider may process the text under its own terms.
 - Reply routing stores encrypted sender IDs with a configurable expiry.
 - Rate-limit event records use keyed fingerprints rather than raw sender IDs.
 - Broadcast records store only message/channel identifiers and delivery status.
