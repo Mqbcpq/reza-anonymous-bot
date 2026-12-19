@@ -22,6 +22,7 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 """
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 # Short-lived process-local context; message text is not persisted in the database.
 _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
