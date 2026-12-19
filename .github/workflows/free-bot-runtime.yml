@@ -30,8 +30,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
         run: |
-          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID; do
+          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID AI_API_KEY; do
             if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
           done
       - name: Run bot and broadcast worker
