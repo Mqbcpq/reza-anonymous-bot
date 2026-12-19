@@ -23,6 +23,9 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
+# Short-lived process-local context; message text is not persisted in the database.
+_CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
+
 
 def _extract_text(message: dict) -> str:
     content = message.get("content")
@@ -60,7 +63,7 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     return reply[:3500], needs_owner
 
 
-async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, bool]:
+async def generate_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None = None) -> tuple[str, bool]:
     if not settings.ai_api_key:
         raise RuntimeError("AI_API_KEY is not configured")
 
@@ -70,6 +73,8 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
+    key = str(conversation_id) if conversation_id is not None else "__default__"
+    history = _CONVERSATIONS.get(key, [])
     payload = {
         "model": settings.ai_model,
         "temperature": 0.4,
@@ -77,6 +82,7 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
         "stream": False,
         "messages": [
             {"role": "system", "content": PERSONA},
+            *history,
             {"role": "user", "content": incoming_text[:6000]},
         ],
         # NVIDIA documents reasoning_effort as the supported control for
@@ -131,7 +137,12 @@ async def generate_reply(settings: Settings, incoming_text: str) -> tuple[str, b
                 content = _extract_text(message)
                 if not content:
                     raise ValueError("NVIDIA API returned an empty message content")
-                return _parse_reply(content)
+                reply, needs_owner = _parse_reply(content)
+                if not needs_owner:
+                    updated = [*history, {"role": "user", "content": incoming_text[:6000]},
+                               {"role": "assistant", "content": reply}]
+                    _CONVERSATIONS[key] = updated[-12:]
+                return reply, needs_owner
 
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 last_error = exc
