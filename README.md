@@ -12,7 +12,7 @@ Telegram messaging bot that forwards messages to its owner with a clear sender-i
 2. Install dependencies: `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`.
 4. Set `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`.
-5. Apply migrations `001` through `005` in order (the current dashboard endpoints use the existing schema).
+5. Apply migrations `001` through `006` in order (migration `006` adds AI consent and per-chat manual pause state).
 6. Start the bot: `python -m apps.bot.main`.
 7. Start the broadcast worker separately: `python -m apps.worker.broadcast`.
 8. Start the API: `uvicorn apps.api.main:app --host 0.0.0.0 --port 8000`.
@@ -27,6 +27,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
+- Optional AI replies: senders must explicitly opt in with `/ai_consent`; the owner controls global AI with `/ai_on` and `/ai_off`, can inspect `/ai_status`, and can resume a manually paused chat with `/ai_resume` as a reply to its message. Any owner reply automatically pauses AI for that sender.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
@@ -43,6 +44,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
 - Phone number and email are not automatically provided by Telegram's Bot API.
 - Message text, captions, and media are not stored in application tables or application logs.
+- AI is disabled by default. If enabled, only text from senders who explicitly opt in is sent to the configured external AI provider; sender names, Telegram IDs, and media are not sent. The AI receives only the current message, not stored conversation history. The provider may process the text under its own terms.
 - Reply routing stores encrypted sender IDs with a configurable expiry.
 - Rate-limit event records use keyed fingerprints rather than raw sender IDs.
 - Broadcast records store only message/channel identifiers and delivery status.
@@ -53,6 +55,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `DATABASE_URL` (use Neon pooled connection URL for long-running app services)
 - `ENCRYPTION_KEY` (Fernet key; keep private)
 - `ADMIN_ID` (numeric Telegram user ID)
+- `AI_API_KEY` (optional secret for an OpenAI-compatible chat-completions API; never commit or share it)
+- `AI_MODEL` (optional; defaults to `gpt-4.1-mini`)
+- `AI_API_BASE_URL` (optional; defaults to `https://api.openai.com/v1`)
 - `RATE_LIMIT_PER_HOUR` (optional; defaults to 20)
 - `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
 
@@ -66,7 +71,7 @@ Never commit secrets or send them in chat.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Add these four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, and `ADMIN_ID`. Never put their values in source code or chat.
-- The Neon database remains the persistent store; migrations 001–005 were previously applied. No paid Render services are used.
+- The Neon database remains the persistent store; migrations 001–005 were previously applied; apply migration 006 before enabling AI. No paid Render services are used.
 
 
 

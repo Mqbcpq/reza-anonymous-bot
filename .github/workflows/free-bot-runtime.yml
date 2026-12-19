@@ -40,6 +40,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
           RATE_LIMIT_PER_HOUR: "20"
           REPLY_ROUTE_TTL_DAYS: "7"
         run: python -m apps.service.github_actions
