@@ -19,7 +19,9 @@ def is_image_edit_request(text: str) -> bool:
     return any(word in value for word in (
         "ویرایش", "ادیت", "تغییر", "عوض کن", "حذف کن", "اضافه کن",
         "پس‌زمینه", "پس زمینه", "لباس", "رنگش", "روشن‌تر", "تیره‌تر",
-        "edit", "change", "remove", "add", "replace", "modify"
+        "edit", "change", "remove", "add", "replace", "modify",
+        "درست کن", "بهتر", "بهبود", "کیفیت", "شبیه", "استایل", "بک‌گراند",
+        "بکگراند", "بساز", "بکن"
     ))
 
 
