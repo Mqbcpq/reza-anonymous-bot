@@ -15,31 +15,14 @@ PERSONA = """تو دستیار هوش مصنوعی با شخصیت ارتباط�
 منطقی باش و احساسات را هم نادیده نگیر. در برابر بی‌احترامی آرام و مرزبند باش.
 در صورت امکان کمک کن و قدردان باش، اما قول یا تعهدی از طرف علیرضا نده.
 اطلاعات خصوصی علیرضا، گفتگوهای قبلی او، هویت یا اطلاعات شخصی دیگران را افشا نکن و درباره او چیزی نساز.
-برای قول‌دادن، تصمیم مهم، پول، مسائل حقوقی/پزشکی/ایمنی، موضوعات حساس شخصی، یا هر کاری که از طرف علیرضا تعهد ایجاد می‌کند، خودسرانه پاسخ قطعی نده؛ needs_owner را true کن.
+برای قول‌دادن، تصمیم مهم، پول، مسائل حقوقی/پزشکی/ایمنی، موضوعات حساس شخصی، یا هر کاری که از طرف علیرضا تعهد ایجاد می‌کند، خودسرانه پاسخ قطعی نده؛ needs_owner را true کن. محتوای جنسی صریح، هرگونه محتوای جنسی درباره افراد زیر ۱۸ سال، توصیف جزئی خودآسیبی یا خشونت، و دستورالعمل عملی برای آسیب‌رساندن یا فعالیت خطرناک تولید نکن؛ در این موارد کوتاه و ایمن پاسخ بده.
 اگر پیام فقط سلام و احوال‌پرسی یا گفتگوی عادی است، طبیعی و کوتاه پاسخ بده.
 می‌توانی از چند پیام اخیر همین گفت‌وگو برای فهم بهتر سؤال‌های پی‌درپی استفاده کنی؛ اگر اطلاعاتی در تاریخچه نیست، وانمود نکن که آن را می‌دانی.
 خروجی فقط یک شیء JSON معتبر با دو کلید باشد: reply (رشته فارسی یا هم‌زبان فرستنده) و needs_owner (true یا false). هیچ متن دیگری بیرون JSON ننویس.
 """
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
-FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-JSON_RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "anonymous_assistant_reply",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "reply": {"type": "string"},
-                "needs_owner": {"type": "boolean"},
-            },
-            "required": ["reply", "needs_owner"],
-            "additionalProperties": False,
-        },
-    },
-}
-MAX_ATTEMPTS = 5  # Give brief NVIDIA-side safety-screening outages more time to recover.
+MAX_ATTEMPTS = 5  # Retry transient NoTrack API/network failures with backoff.
 
 # Short-lived process-local context; message text is not persisted in the database.
 # AI context is RAM-only, bounded per sender and automatically expires after inactivity.
@@ -89,7 +72,7 @@ def _parse_reply(content: str) -> tuple[str, bool]:
 
     start = candidate.find("{")
     if start < 0:
-        raise ValueError("NVIDIA response did not contain the required JSON object")
+        raise ValueError("AI response did not contain the required JSON object")
     if candidate[:start].strip():
         raise ValueError("NVIDIA response contained text before the JSON object")
 
@@ -129,7 +112,7 @@ async def _post_with_retries(
                 ) from exc
             delay = (2 ** attempt) + random.random()
             log.warning(
-                "Gemini API %s connection/timeout error; retry %s/%s in %.1fs: %s",
+                "AI API %s connection/timeout error; retry %s/%s in %.1fs: %s",
                 label, attempt + 1, MAX_ATTEMPTS - 1, delay, type(exc).__name__,
             )
             await asyncio.sleep(delay)
@@ -154,7 +137,7 @@ async def _post_with_retries(
         except ValueError:
             delay = (2 ** attempt) + random.random()
         log.warning(
-            "Gemini API %s returned HTTP %s; retry %s/%s in %.1fs",
+            "AI API %s returned HTTP %s; retry %s/%s in %.1fs",
             label, response.status_code, attempt + 1, MAX_ATTEMPTS - 1, delay,
         )
         await asyncio.sleep(delay)
@@ -163,68 +146,81 @@ async def _post_with_retries(
 
 
 async def generate_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None = None) -> tuple[str, bool]:
-    """Generate routed text replies with Gemini only."""
-    if not settings.gemini_api_key:
-        raise RuntimeError("GEMINI_API_KEY is not configured")
+    """Generate text chat replies with the NoTrack OpenAI-compatible API."""
+    if not settings.notrack_api_key:
+        raise RuntimeError("NOTRACK_API_KEY is not configured")
     now = asyncio.get_running_loop().time()
-    expired = [key for key, seen in _CONVERSATION_LAST_SEEN.items() if now - seen >= CONVERSATION_TTL_SECONDS]
+    expired = [
+        key for key, seen in _CONVERSATION_LAST_SEEN.items()
+        if now - seen >= CONVERSATION_TTL_SECONDS
+    ]
     for old_key in expired:
         _CONVERSATIONS.pop(old_key, None)
         _CONVERSATION_LAST_SEEN.pop(old_key, None)
+
     key = str(conversation_id) if conversation_id is not None else "__default__"
     if key not in _CONVERSATIONS and len(_CONVERSATIONS) >= MAX_ACTIVE_CONVERSATIONS:
         oldest = min(_CONVERSATION_LAST_SEEN, key=_CONVERSATION_LAST_SEEN.get)
         _CONVERSATIONS.pop(oldest, None)
         _CONVERSATION_LAST_SEEN.pop(oldest, None)
+
     history = _CONVERSATIONS.get(key, [])
-    contents = [
-        {"role": "model" if item["role"] == "assistant" else "user", "parts": [{"text": item["content"]}]}
+    messages = [{"role": "system", "content": PERSONA}]
+    messages.extend(
+        {"role": item["role"], "content": item["content"]}
         for item in history
-    ]
-    contents.append({"role": "user", "parts": [{"text": incoming_text[:MAX_MESSAGE_CHARS]}]})
+    )
+    messages.append({"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]})
     payload = {
-        "systemInstruction": {"parts": [{"text": PERSONA}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.4,
-            "maxOutputTokens": 1200,
-            "responseMimeType": "application/json",
-            "responseSchema": {
-                "type": "OBJECT",
-                "properties": {"reply": {"type": "STRING"}, "needs_owner": {"type": "BOOLEAN"}},
-                "required": ["reply", "needs_owner"],
-            },
-        },
+        "model": "notrack-uncensored",
+        "messages": messages,
+        "temperature": 0.4,
+        "max_tokens": 1200,
+        "response_format": {"type": "json_object"},
     }
-    url = "https://generativelanguage.googleapis.com/v1beta/models/" + settings.gemini_vision_model + ":generateContent"
+    api_key = settings.notrack_api_key.get_secret_value()
     headers = {
-        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=20.0, pool=15.0)
+    timeout = httpx.Timeout(
+        connect=15.0,
+        read=settings.ai_timeout_seconds,
+        write=20.0,
+        pool=15.0,
+    )
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await _post_with_retries(client, url, headers, payload, label="text")
+        response = await _post_with_retries(
+            client,
+            "https://api.notrack.ai/v1/chat/completions",
+            headers,
+            payload,
+            label="NoTrack chat",
+        )
         if response.is_error:
-            detail = response.text[:1000].replace(settings.gemini_api_key.get_secret_value(), "[REDACTED]").replace("\\n", " ")
-            raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
+            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(f"NoTrack API HTTP {response.status_code}: {detail}")
+
     try:
         data = response.json()
     except (ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError("Gemini API returned invalid JSON") from exc
-    candidates = data.get("candidates") if isinstance(data, dict) else None
-    if not candidates:
-        feedback = data.get("promptFeedback") if isinstance(data, dict) else None
-        raise RuntimeError(f"Gemini returned no text candidate: {str(feedback or data)[:400]}")
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    content = " ".join(part.get("text", "").strip() for part in parts if isinstance(part, dict) and part.get("text")).strip()
-    if not content:
-        raise RuntimeError("Gemini returned an empty text response")
+        raise RuntimeError("NoTrack API returned invalid JSON") from exc
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not choices:
+        raise RuntimeError(f"NoTrack API returned no chat choice: {str(data)[:400]}")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("NoTrack API returned an empty text response")
+
     reply, needs_owner = _parse_reply(content)
     if not needs_owner:
-        updated = [*history,
+        updated = [
+            *history,
             {"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]},
-            {"role": "assistant", "content": reply}]
+            {"role": "assistant", "content": reply},
+        ]
         _CONVERSATIONS[key] = _trim_history(updated)
         _CONVERSATION_LAST_SEEN[key] = now
     return reply, needs_owner
