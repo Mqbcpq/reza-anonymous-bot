@@ -88,53 +88,6 @@ async def run() -> None:
             f"کلید API: {'تنظیم شده' if settings.ai_api_key else 'تنظیم نشده'}"
         )
 
-    @dp.message(Command("my_ai_status"))
-    async def my_ai_status(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            await message.answer("برای مدیریت AI مخاطبان، از پاسخ دستی یا /ai_resume استفاده کن.")
-            return
-        disabled = await db.ai_is_disabled_for(message.from_user.id)
-        owner_paused = await db.ai_is_paused_for(message.from_user.id)
-        if disabled:
-            status = "هوش مصنوعی را برای پیام‌هایت خاموش کرده‌ای."
-        elif owner_paused:
-            status = "تنظیم شخصی تو روشن است، اما پاسخ‌گویی این گفتگو با پاسخ دستی صاحب ربات موقتاً متوقف شده؛ صاحب ربات باید با Reply و دستور /ai_resume آن را فعال کند."
-        elif not settings.ai_api_key:
-            status = "تنظیم شخصی تو روشن است، اما سرویس AI به‌دلیل تنظیم‌نشدن کلید API در دسترس نیست."
-        else:
-            status = "پاسخ‌گویی هوش مصنوعی برای پیام‌های تو روشن است."
-        await message.answer(status)
-
-    @dp.message(Command("my_ai_off"))
-    async def my_ai_off(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            return
-        await db.ensure_user(message.from_user.id)
-        await db.set_ai_consent(message.from_user.id, False)
-        recent_images.pop(message.from_user.id, None)
-        await db.add_audit(message.from_user.id, "user_ai_disabled")
-        await message.answer(
-            "هوش مصنوعی برای پیام‌های تو خاموش شد. پیام‌ها همچنان طبق توضیح حریم خصوصی برای صاحب ربات ارسال می‌شوند. "
-            "برای روشن‌کردن دوباره /my_ai_on را بفرست."
-        )
-
-    @dp.message(Command("my_ai_on"))
-    async def my_ai_on(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            return
-        await db.ensure_user(message.from_user.id)
-        await db.set_ai_consent(message.from_user.id, True)
-        await db.add_audit(message.from_user.id, "user_ai_enabled")
-        if await db.ai_is_paused_for(message.from_user.id):
-            await message.answer(
-                "تنظیم شخصی AI روشن شد؛ اما صاحب ربات قبلاً در این گفتگو پاسخ دستی داده و AI را متوقف کرده است. "
-                "برای فعال‌شدن پاسخ خودکار، صاحب ربات باید روی پیام تو Reply کند و /ai_resume بفرستد."
-            )
-        elif not settings.ai_api_key:
-            await message.answer("تنظیم شخصی AI روشن شد، اما سرویس تا زمان تنظیم AI_API_KEY در دسترس نیست.")
-        else:
-            await message.answer("پاسخ‌گویی هوش مصنوعی برای پیام‌های تو دوباره روشن شد.")
-
     @dp.message(Command("ai_resume"))
     async def ai_resume(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
@@ -163,9 +116,6 @@ async def run() -> None:
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
-            "/my_ai_status — وضعیت هوش مصنوعی برای پیام‌های خودت\n"
-            "/my_ai_off — خاموش‌کردن AI برای پیام‌های خودت\n"
-            "/my_ai_on — روشن‌کردن دوباره AI برای پیام‌های خودت\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود.\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
@@ -213,7 +163,7 @@ async def run() -> None:
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. متن‌ها و عکس‌های ارسالی برای پاسخ‌گویی یا ویرایش، به سرویس هوش مصنوعی NVIDIA فرستاده می‌شوند. "
-            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. با /my_ai_off می‌توانی پردازش هوش مصنوعی پیام‌هایت را متوقف کنی؛ /my_ai_on آن را دوباره فعال می‌کند."
+            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
 
     @dp.message(Command("send"))
@@ -421,7 +371,6 @@ async def run() -> None:
             ai_ready = (
                 (bool(request_text) or bool(message.photo))
                 and not await db.ai_is_paused_for(message.from_user.id)
-                and not await db.ai_is_disabled_for(message.from_user.id)
                 and bool(settings.ai_api_key)
             )
             if ai_ready and message.photo:
