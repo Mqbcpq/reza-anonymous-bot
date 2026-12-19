@@ -194,6 +194,13 @@ class Database:
             user_id, enabled,
         )
 
+    async def ai_is_disabled_for(self, user_id: int) -> bool:
+        """AI is on by default; only an explicit per-user opt-out disables it."""
+        row = await self.require_pool().fetchrow(
+            "SELECT enabled FROM ai_user_consents WHERE user_id=$1", user_id
+        )
+        return row is not None and not bool(row["enabled"])
+
     async def ai_is_enabled(self) -> bool:
         row = await self.require_pool().fetchrow(
             "SELECT enabled FROM ai_runtime_settings WHERE id=1"
