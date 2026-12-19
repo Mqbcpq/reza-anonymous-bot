@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     reply_route_ttl_days: int = Field(default=7, ge=1, le=30)
     market_api_base: str | None = None
     ai_api_key: SecretStr | None = None
-    ai_model: str = "gpt-4.1-mini"
-    ai_api_base_url: str = "https://api.openai.com/v1"
+    ai_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
+    ai_api_base_url: str = "https://integrate.api.nvidia.com/v1"
     ai_timeout_seconds: float = Field(default=25, ge=5, le=90)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
