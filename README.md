@@ -28,7 +28,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
 - AI replies are enabled by default when `AI_API_KEY` is configured. The owner can inspect `/ai_status`; `/ai_on` reports the default-on state. An owner reply pauses AI for that sender, and `/ai_resume` (as a reply to that sender's message) resumes it. `/ai_off` does not disable AI globally.
-- Sender rate limiting using keyed pseudonymous fingerprints.
+- Message-event records use keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
 - `/help` command with the user-facing command guide.
@@ -60,7 +60,6 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `AI_API_BASE_URL` (optional; defaults to `https://integrate.api.nvidia.com/v1`)
 - `IMAGE_API_URL` (optional; defaults to the NVIDIA FLUX.2 Klein image endpoint)
 - `IMAGE_API_KEY` (optional separate image API key; falls back to `AI_API_KEY`)
-- `RATE_LIMIT_PER_HOUR` (optional; defaults to 20)
 - `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
 
 Never commit secrets or send them in chat.
