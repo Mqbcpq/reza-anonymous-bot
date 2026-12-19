@@ -54,7 +54,7 @@ async def run() -> None:
             return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer(
-            "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. برای پاسخ هوش مصنوعی، پس از روشن‌شدن آن توسط مدیر، دستور /ai_yes را هم بفرست. "
+            "حالا پیام یا رسانه‌ات را بفرست؛ فقط صاحب ربات آن را دریافت می‌کند. "
             "برای لغو، /stop را بفرست."
         )
 
@@ -89,20 +89,6 @@ async def run() -> None:
             f"وضعیت AI: {'فعال' if enabled else 'خاموش'}\n"
             f"کلید API: {'تنظیم شده' if settings.ai_api_key else 'تنظیم نشده'}"
         )
-    @dp.message(Command("ai_yes"))
-    async def ai_yes(message: Message) -> None:
-        if message.from_user.id == settings.admin_id or await db.is_blocked(message.from_user.id):
-            return
-        await db.set_ai_consent(message.from_user.id, True)
-        await message.answer("دستیار هوش مصنوعی برای گفت‌وگوی تو فعال شد. حالا سؤالت را بفرست.")
-
-    @dp.message(Command("ai_no"))
-    async def ai_no(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            return
-        await db.set_ai_consent(message.from_user.id, False)
-        await message.answer("پردازش پیام‌ها توسط هوش مصنوعی برای تو غیرفعال شد.")
-
     @dp.message(Command("ai_resume"))
     async def ai_resume(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
@@ -131,8 +117,6 @@ async def run() -> None:
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
-            "/ai_yes — اجازه دریافت پاسخ هوش مصنوعی\n"
-            "/ai_no — توقف پردازش پیام‌ها توسط هوش مصنوعی\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
         )
@@ -379,7 +363,6 @@ async def run() -> None:
                 message.text
                 and await db.ai_is_enabled()
                 and not await db.ai_is_paused_for(message.from_user.id)
-                and await db.has_ai_consent(message.from_user.id)
                 and settings.ai_api_key
             ):
                 try:
@@ -418,17 +401,6 @@ async def run() -> None:
                         )
                     except Exception:
                         log.exception("ai_failure_sender_notice_delivery_failed")
-            elif (
-                message.text
-                and await db.ai_is_enabled()
-                and settings.ai_api_key
-                and not await db.has_ai_consent(message.from_user.id)
-            ):
-                await bot.send_message(
-                    message.from_user.id,
-                    "برای دریافت پاسخ هوش مصنوعی، ابتدا دستور /ai_yes را بفرست. "
-                    "هر زمان خواستی می‌توانی با /ai_no آن را غیرفعال کنی.",
-                )
             # Successful delivery stays silent when AI is not opted in or enabled.
         except Exception:
             log.warning("anonymous_delivery_failed")
