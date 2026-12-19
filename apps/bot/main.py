@@ -387,10 +387,18 @@ async def run() -> None:
                         await bot.send_message(message.from_user.id, vision_answer)
                 except Exception as exc:
                     log.exception("photo_ai_processing_failed")
-                    await bot.send_message(
-                        message.from_user.id,
-                        "پردازش عکس فعلاً انجام نشد. ممکن است سرویس هوش مصنوعی یا دسترسی API در دسترس نباشد."
-                    )
+                    error_detail = str(exc).lower()
+                    if "http 503" in error_detail and "content safety screening" in error_detail:
+                        sender_notice = (
+                            "سرویس بررسی عکس فعلاً از سمت ارائه‌دهنده در دسترس نیست. "
+                            "پیامت به مدیر ربات رسیده؛ لطفاً کمی بعد دوباره عکس را بفرست."
+                        )
+                    else:
+                        sender_notice = (
+                            "پردازش عکس فعلاً انجام نشد. پیامت به مدیر ربات رسیده؛ "
+                            "لطفاً کمی بعد دوباره تلاش کن."
+                        )
+                    await bot.send_message(message.from_user.id, sender_notice)
                     try:
                         await bot.send_message(
                             settings.admin_id,
