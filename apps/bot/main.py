@@ -328,11 +328,6 @@ async def run() -> None:
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
         sender_fingerprint = cipher.fingerprint(message.from_user.id)
-        if not await db.check_rate(sender_fingerprint, settings.rate_limit_per_hour):
-            await message.answer(
-                f"سقف ارسال پیام پر شده است. حداکثر {settings.rate_limit_per_hour} پیام در هر ساعت مجاز است؛ کمی بعد دوباره تلاش کن."
-            )
-            return
         try:
             copied = await bot.copy_message(
                 chat_id=recipient_id,
