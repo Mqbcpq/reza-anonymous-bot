@@ -26,7 +26,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Sender-visible identity disclosure before first message forwarding; the bot is not anonymous.
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
-- `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
+- `/myid`, `/privacy`, `/block`, and `/report`.
 - AI replies are enabled by default when `AI_API_KEY` is configured. The owner can inspect `/ai_status`; `/ai_on` reports the default-on state. An owner reply pauses AI for that sender, and `/ai_resume` (as a reply to that sender's message) resumes it. `/ai_off` does not disable AI globally.
 - Message-event records use keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
