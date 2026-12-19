@@ -45,10 +45,10 @@ MAX_ATTEMPTS = 5  # Give brief NVIDIA-side safety-screening outages more time to
 # AI context is RAM-only, bounded per sender and automatically expires after inactivity.
 _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
 _CONVERSATION_LAST_SEEN: dict[str, float] = {}
-CONVERSATION_TTL_SECONDS = 24 * 60 * 60
-MAX_ACTIVE_CONVERSATIONS = 500
-MAX_HISTORY_MESSAGES = 12
-MAX_HISTORY_CHARS = 24_000
+CONVERSATION_TTL_SECONDS = 48 * 60 * 60
+MAX_ACTIVE_CONVERSATIONS = 1500
+MAX_HISTORY_MESSAGES = 44
+MAX_HISTORY_CHARS = 70_000
 MAX_MESSAGE_CHARS = 6_000
 
 
