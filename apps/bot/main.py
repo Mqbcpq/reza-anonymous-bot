@@ -12,6 +12,7 @@ from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
 from core.ai import generate_reply
+from core.artifacts import is_image_request, is_file_request, requested_file_name, make_text_file, generate_image
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -350,17 +351,89 @@ async def run() -> None:
                 )
             except Exception:
                 log.warning("sender_identity_notice_delivery_failed")
-            if (
+            ai_ready = (
+                bool(message.text)
+                and await db.ai_is_enabled()
+                and not await db.is_ai_paused_for(message.from_user.id)
+                and bool(settings.ai_api_key)
+            )
+            if ai_ready and is_image_request(message.text):
+                try:
+                    image_key = (
+                        settings.image_api_key.get_secret_value()
+                        if settings.image_api_key
+                        else settings.ai_api_key.get_secret_value()
+                    )
+                    if not settings.image_api_url:
+                        raise RuntimeError("IMAGE_API_URL is not configured")
+                    photo = await generate_image(
+                        settings.image_api_url,
+                        image_key,
+                        settings.image_model,
+                        message.text,
+                    )
+                    await bot.send_photo(message.from_user.id, photo, caption="تصویر ساخته شد 🎨")
+                except Exception as exc:
+                    log.exception("image_generation_failed")
+                    user_message = (
+                        "قابلیت ساخت تصویر هنوز به سرویس تصویرسازی وصل نشده است. "
+                        "مدیر ربات باید آدرس کامل سرویس تصویر NVIDIA را در Secret با نام IMAGE_API_URL تنظیم کند."
+                        if not settings.image_api_url
+                        else "ساخت تصویر فعلاً انجام نشد. لطفاً کمی بعد دوباره امتحان کن."
+                    )
+                    await bot.send_message(message.from_user.id, user_message)
+                    try:
+                        await bot.send_message(
+                            settings.admin_id,
+                            f"⚠️ ساخت تصویر ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}",
+                            reply_to_message_id=copied.message_id,
+                        )
+                    except Exception:
+                        log.warning("image_failure_admin_notice_delivery_failed")
+            elif ai_ready and is_file_request(message.text):
+                try:
+                    file_prompt = (
+                        "برای درخواست زیر محتوای کامل و آماده استفاده فایل را تولید کن. "
+                        "فقط محتوای فایل را در پاسخ قرار بده؛ مقدمه و توضیح اضافه ننویس.\n\n"
+                        + message.text[:5000]
+                    )
+                    file_text, needs_owner = await generate_reply(
+                        settings, file_prompt, conversation_id=message.from_user.id
+                    )
+                    if needs_owner:
+                        await bot.send_message(
+                            message.from_user.id,
+                            "برای آماده‌کردن این فایل، مدیر ربات باید درخواست را بررسی کند.",
+                        )
+                    else:
+                        document = make_text_file(file_text, requested_file_name(message.text))
+                        await bot.send_document(
+                            message.from_user.id, document, caption="فایلت آماده شد 📎"
+                        )
+                except Exception as exc:
+                    log.exception("file_generation_failed")
+                    await bot.send_message(
+                        message.from_user.id,
+                        "ساخت فایل فعلاً انجام نشد. لطفاً درخواستت را دوباره یا ساده‌تر بنویس.",
+                    )
+                    try:
+                        await bot.send_message(
+                            settings.admin_id,
+                            f"⚠️ ساخت فایل ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}",
+                            reply_to_message_id=copied.message_id,
+                        )
+                    except Exception:
+                        log.warning("file_failure_admin_notice_delivery_failed")
+            elif (
                 message.text
                 and await db.ai_is_enabled()
-                and not await db.ai_is_paused_for(message.from_user.id)
+                and not await db.is_ai_paused_for(message.from_user.id)
                 and settings.ai_api_key
             ):
                 try:
                     ai_text, needs_owner = await generate_reply(
                         settings, message.text, conversation_id=message.from_user.id
                     )
-                    if needs_owner:
                         await bot.send_message(
                             settings.admin_id,
                             "⚠️ این پیام به تصمیم یا پاسخ مستقیم تو نیاز دارد؛ AI پاسخی برای مخاطب نفرستاد.",
