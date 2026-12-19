@@ -374,6 +374,10 @@ async def run() -> None:
                             "⚠️ این پیام به تصمیم یا پاسخ مستقیم تو نیاز دارد؛ AI پاسخی برای مخاطب نفرستاد.",
                             reply_to_message_id=copied.message_id,
                         )
+                        await bot.send_message(
+                            message.from_user.id,
+                            "پیامت دریافت شد و برای بررسی به مدیر ربات ارجاع داده شد.",
+                        )
                     else:
                         await bot.send_message(
                             message.from_user.id,
@@ -381,11 +385,21 @@ async def run() -> None:
                         )
                 except Exception:
                     log.exception("ai_reply_failed")
-                    await bot.send_message(
-                        settings.admin_id,
-                        "⚠️ پاسخ خودکار AI ساخته نشد؛ این گفتگو را دستی بررسی کن.",
-                        reply_to_message_id=copied.message_id,
-                    )
+                    try:
+                        await bot.send_message(
+                            settings.admin_id,
+                            "⚠️ پاسخ خودکار AI ساخته نشد؛ این گفتگو را دستی بررسی کن.",
+                            reply_to_message_id=copied.message_id,
+                        )
+                    except Exception:
+                        log.exception("ai_failure_admin_notice_delivery_failed")
+                    try:
+                        await bot.send_message(
+                            message.from_user.id,
+                            "پیامت دریافت شد، اما پاسخ خودکار هوش مصنوعی موقتاً در دسترس نیست. پیام تو به مدیر ربات رسیده است.",
+                        )
+                    except Exception:
+                        log.exception("ai_failure_sender_notice_delivery_failed")
             # Successful delivery stays silent when AI is not opted in or enabled.
         except Exception:
             log.warning("anonymous_delivery_failed")
