@@ -27,7 +27,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Text/media delivery to the owner with sender display name, username (if present), numeric Telegram ID, and profile link.
 - Encrypted short-lived reply routes so the owner can reply to the originating sender.
 - `/myid`, `/send`, `/privacy`, `/block`, and `/report`.
-- Optional AI replies: when the owner enables AI with `/ai_on`, new text messages can receive automatic replies without a per-sender consent command. The bot discloses in `/privacy` that message text may be processed by the external AI provider while AI is enabled. The owner can stop AI globally with `/ai_off`, inspect `/ai_status`, and resume a manually paused chat with `/ai_resume` as a reply to its message. Any owner reply automatically pauses AI for that sender.
+- AI replies are enabled by default when `AI_API_KEY` is configured. The owner can inspect `/ai_status`; `/ai_on` reports the default-on state. An owner reply pauses AI for that sender, and `/ai_resume` (as a reply to that sender's message) resumes it. `/ai_off` does not disable AI globally.
 - Sender rate limiting using keyed pseudonymous fingerprints.
 - Admin channel registration with `/addchannel -100...` and disable with `/removechannel -100...`.
 - Admin-created announcements: reply to a message in the bot's private chat with `/broadcast`, then confirm with `/broadcast confirm`; all registered users are recipients.
@@ -44,7 +44,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
 - Phone number and email are not automatically provided by Telegram's Bot API.
 - Message text, captions, and media are not stored in application tables or application logs.
-- AI is disabled by default. When the owner enables it, text messages from users may be sent to the configured external AI provider; sender names, Telegram IDs, and media are not sent. The bot discloses this in `/privacy`. The AI receives only the current message, not stored conversation history. The provider may process the text under its own terms.
+- AI replies are enabled by default when `AI_API_KEY` is configured. Text messages are sent to the configured AI provider for response generation. Photos sent for analysis are sent to the configured vision model; photos sent for editing and image-generation prompts are sent to the configured image provider. Sender names and Telegram IDs are not included in model requests. Recently received photos may be held in process memory for up to 15 minutes for a follow-up edit; this cache is lost when the runtime restarts. The bot discloses external AI processing to users before their messages are forwarded. Providers may process submitted content under their own terms.
 - Reply routing stores encrypted sender IDs with a configurable expiry.
 - Rate-limit event records use keyed fingerprints rather than raw sender IDs.
 - Broadcast records store only message/channel identifiers and delivery status.
@@ -55,9 +55,11 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `DATABASE_URL` (use Neon pooled connection URL for long-running app services)
 - `ENCRYPTION_KEY` (Fernet key; keep private)
 - `ADMIN_ID` (numeric Telegram user ID)
-- `AI_API_KEY` (optional secret for an OpenAI-compatible chat-completions API; never commit or share it)
-- `AI_MODEL` (optional; defaults to `gpt-4.1-mini`)
-- `AI_API_BASE_URL` (optional; defaults to `https://api.openai.com/v1`)
+- `AI_API_KEY` (required for AI features; NVIDIA API key; never commit or share it)
+- `AI_MODEL` (optional; defaults to `nvidia/nemotron-3-ultra-550b-a55b`)
+- `AI_API_BASE_URL` (optional; defaults to `https://integrate.api.nvidia.com/v1`)
+- `IMAGE_API_URL` (optional; defaults to the NVIDIA FLUX.2 Klein image endpoint)
+- `IMAGE_API_KEY` (optional separate image API key; falls back to `AI_API_KEY`)
 - `RATE_LIMIT_PER_HOUR` (optional; defaults to 20)
 - `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
 
