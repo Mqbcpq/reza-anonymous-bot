@@ -111,6 +111,7 @@ async def run() -> None:
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
             "/send — آماده‌سازی ارسال پیام ناشناس به صاحب ربات\n"
+            "/stop — توقف حالت ارسال پیام\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
@@ -172,6 +173,14 @@ async def run() -> None:
             return
         await db.set_pending_recipient(message.from_user.id, settings.admin_id)
         await message.answer("حالا متن، عکس، ویدئو، ویس، پیام صوتی، فایل یا سند بفرست؛ فقط صاحب ربات آن را دریافت می‌کند.")
+
+    @dp.message(Command("stop"))
+    async def stop_command(message: Message) -> None:
+        if message.from_user.id == settings.admin_id:
+            return
+        await db.clear_pending_recipient(message.from_user.id)
+        recent_images.pop(message.from_user.id, None)
+        await message.answer("حالت ارسال متوقف شد. برای ارسال دوباره /send را بفرست.")
 
     @dp.message(Command("broadcast"))
     async def admin_broadcast(message: Message) -> None:
@@ -308,8 +317,13 @@ async def run() -> None:
                 "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ متن پیام‌ها و عکس‌هایی که برای تحلیل یا ویرایش می‌فرستید، برای سرویس هوش مصنوعی NVIDIA ارسال می‌شوند. اطلاعات حساب شما برای مدل ارسال نمی‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
+            await db.set_pending_recipient(message.from_user.id, settings.admin_id)
+            await message.answer("حالا برای ارسال پیام، آن را دوباره بفرست؛ برای توقف /stop را ارسال کن.")
             return
-        recipient_id = settings.admin_id
+        recipient_id = await db.get_pending_recipient(message.from_user.id)
+        if recipient_id is None:
+            await message.answer("حالت ارسال فعال نیست. برای شروع /send را بفرست؛ برای توقف هر زمان /stop را ارسال کن.")
+            return
         if await db.is_blocked(recipient_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
