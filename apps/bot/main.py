@@ -68,7 +68,7 @@ async def run() -> None:
         if message.from_user.id == settings.admin_id:
             await message.answer(
                 "پنل صاحب ربات فعال است. این ربات ناشناس نیست و مشخصات عمومی فرستنده را به تو نشان می‌دهد.\n"
-                "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است و نیازی به /ai_on ندارد. اگر در یک گفتگو دستی پاسخ بدهی، AI همان گفتگو موقتاً متوقف می‌شود؛ برای فعال‌سازی دوباره روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
+                "دستیار هوش مصنوعی با /ai_on توسط مدیر فعال می‌شود و فقط کاربران دارای رضایت /ai_enable از آن استفاده می‌کنند. اگر در یک گفتگو دستی پاسخ بدهی، AI همان گفتگو موقتاً متوقف می‌شود؛ برای فعال‌سازی دوباره روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
             )
             return
         if await db.is_blocked(message.from_user.id):
@@ -116,7 +116,7 @@ async def run() -> None:
         if message.from_user.id != settings.admin_id:
             return
         await message.answer(
-            "وضعیت AI: فعال به‌صورت پیش‌فرض\n"
+            "وضعیت AI:\n"
             f"ارائه‌دهنده چت متنی ({settings.active_ai_provider}): {'فعال' if settings.ai_text_ready else 'کلید تنظیم نشده'}\n"
             f"Gemini برای تحلیل و تولید تصویر: {'فعال' if settings.gemini_api_key else 'کلید تنظیم نشده'}"
         )
@@ -128,6 +128,9 @@ async def run() -> None:
             await message.answer("برای فعال‌سازی سراسری از /ai_on استفاده کن.")
             return
         await db.ensure_user(message.from_user.id)
+        if not await db.identity_notice_seen(message.from_user.id):
+            await message.answer("ابتدا /start را بزن و اطلاعیه حریم خصوصی را بخوان.")
+            return
         if not settings.ai_text_ready and not settings.gemini_api_key:
             await message.answer("سرویس هوش مصنوعی فعلاً پیکربندی نشده است.")
             return
