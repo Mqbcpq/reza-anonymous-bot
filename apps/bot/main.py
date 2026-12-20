@@ -12,7 +12,7 @@ from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
-from core.ai import generate_reply, generate_vision_reply
+from core.ai import generate_reply, generate_vision_reply, generate_audio_transcription
 from services.ai_features import AITask, build_task_prompt
 from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image_with_gemini
 
@@ -254,7 +254,7 @@ async def run() -> None:
             "/privacy — توضیح حریم خصوصی\n"
             "/ai_enable و /ai_disable — فعال‌سازی یا لغو رضایت AI\n"
             "/rewrite، /shorten، /expand، /correct، /translate، /summarize، /classify — ابزارهای متن AI\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود.\n"
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. ویس‌ها با رضایت کاربر می‌توانند به متن تبدیل شوند.\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
@@ -601,6 +601,25 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("photo_failure_admin_notice_delivery_failed")
+            elif gemini_ready and (message.voice or message.audio):
+                try:
+                    audio_message = message.voice or message.audio
+                    telegram_file = await bot.get_file(audio_message.file_id)
+                    audio_stream = await bot.download_file(telegram_file.file_path)
+                    audio_bytes = audio_stream.getvalue() if hasattr(audio_stream, "getvalue") else audio_stream.read()
+                    mime_type = audio_message.mime_type or ("audio/ogg" if message.voice else "audio/mpeg")
+                    transcript = await generate_audio_transcription(settings, audio_bytes, mime_type)
+                    await bot.send_message(
+                        message.from_user.id,
+                        "متن پیاده‌سازی‌شده ویس:\\n" + transcript,
+                    )
+                    await notify_owner_ai_replied()
+                except Exception:
+                    log.exception("audio_transcription_failed")
+                    await bot.send_message(
+                        message.from_user.id,
+                        "تبدیل ویس به متن فعلاً انجام نشد. لطفاً کمی بعد دوباره تلاش کن.",
+                    )
             elif (
                 gemini_ready
                 and request_text
