@@ -119,8 +119,6 @@ async def run() -> None:
             "این انتخاب دستور روشن/خاموش جداگانه‌ای ندارد.\n"
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود."
         ,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="متوجه شدم و می‌پذیرم", callback_data="ai_consent_accept")
             ]])
         )
         await message.answer(
@@ -168,8 +166,6 @@ async def run() -> None:
         if not await db.ai_is_enabled():
             await message.answer("هوش مصنوعی فعلاً توسط مدیر خاموش است.")
             return
-        if not await db.has_ai_consent(message.from_user.id):
-            await message.answer("ابتدا اطلاعیه پردازش AI را در /start تأیید کن.")
             return
         if not settings.ai_text_ready:
             await message.answer("سرویس پردازش متن فعلاً پیکربندی نشده است.")
