@@ -11,7 +11,6 @@ class Settings(BaseSettings):
     webhook_secret: SecretStr | None = None
     dashboard_api_token: SecretStr | None = None
     rate_limit_per_hour: int = Field(default=20, ge=1, le=500)
-    reply_route_ttl_days: int = Field(default=7, ge=1, le=30)
     market_api_base: str | None = None
     notrack_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
