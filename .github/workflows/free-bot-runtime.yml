@@ -33,9 +33,10 @@ jobs:
           NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
-          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID NOTRACK_API_KEY; do
+          for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID; do
             if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
           done
+          if [ -z "$NOTRACK_API_KEY" ] && [ -z "$NVIDIA_API_KEY" ]; then echo "Set NVIDIA_API_KEY or NOTRACK_API_KEY"; exit 1; fi
       - name: Run bot and broadcast worker
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
