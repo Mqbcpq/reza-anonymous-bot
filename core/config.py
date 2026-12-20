@@ -25,4 +25,20 @@ class Settings(BaseSettings):
     gemini_image_model: str = "gemini-3.1-flash-image"
     ai_timeout_seconds: float = Field(default=90, ge=10, le=180)
 
+    @property
+    def ai_text_ready(self) -> bool:
+        provider = self.ai_provider.strip().lower()
+        if provider == "nvidia":
+            return bool(self.nvidia_api_key)
+        if provider == "notrack":
+            return bool(self.notrack_api_key)
+        return bool(self.nvidia_api_key or self.notrack_api_key)
+
+    @property
+    def active_ai_provider(self) -> str:
+        provider = self.ai_provider.strip().lower()
+        if provider == "auto":
+            return "nvidia" if self.nvidia_api_key else "notrack"
+        return provider
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
