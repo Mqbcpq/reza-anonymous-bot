@@ -246,7 +246,7 @@ async def run() -> None:
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
             "/block — مسدودسازی فرستنده با Reply به پیام\n"
-            "/report — گزارش پیام با Reply به پیام\n"
+            "/report — گزارش پیام با Reply به پیام\n"\n            "/favorite و /unfavorite — مدیریت علاقه‌مندی پیام (فقط مدیر)\n"\n            "/archive و /unarchive — مدیریت بایگانی پیام (فقط مدیر)\n"\n            "/favorites و /archived — فهرست پیام‌های علامت‌گذاری‌شده (فقط مدیر)\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/rewrite، /shorten، /expand، /correct، /translate، /summarize، /classify — ابزارهای متن AI\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. ویس‌ها با رضایت کاربر می‌توانند به متن تبدیل شوند.\n"
@@ -390,6 +390,52 @@ async def run() -> None:
             await message.answer("گزارش ثبت شد. ممنون که اطلاع دادی.")
         except Exception:
             await message.answer("ثبت گزارش انجام نشد.")
+
+    async def update_inbox_flag(message: Message, flag: str, enabled: bool) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        if not message.reply_to_message:
+            await message.answer("برای تغییر وضعیت، روی پیام دریافتی Reply کن و دستور را بفرست.")
+            return
+        route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
+        if not route:
+            await message.answer("این پیام، پیام دریافتی ثبت‌شده‌ای نیست.")
+            return
+        await db.set_inbox_flag(message.chat.id, message.reply_to_message.message_id, flag, enabled)
+        await db.add_audit(message.from_user.id, f"inbox_{flag}_{'on' if enabled else 'off'}")
+        labels = {"favorite": "علاقه‌مندی", "archived": "بایگانی"}
+        state = "ثبت شد" if enabled else "لغو شد"
+        await message.answer(f"وضعیت {labels[flag]} {state}.")
+
+    @dp.message(Command("favorite"))
+    async def favorite_message(message: Message) -> None:
+        await update_inbox_flag(message, "favorite", True)
+
+    @dp.message(Command("unfavorite"))
+    async def unfavorite_message(message: Message) -> None:
+        await update_inbox_flag(message, "favorite", False)
+
+    @dp.message(Command("archive"))
+    async def archive_message(message: Message) -> None:
+        await update_inbox_flag(message, "archived", True)
+
+    @dp.message(Command("unarchive"))
+    async def unarchive_message(message: Message) -> None:
+        await update_inbox_flag(message, "archived", False)
+
+    @dp.message(Command("favorites"))
+    async def list_favorites(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        ids = await db.list_inbox_flags(message.chat.id, "favorite")
+        await message.answer("پیام‌های علاقه‌مندی (شناسه پیام):\n" + ("\n".join(map(str, ids)) if ids else "هنوز پیامی ثبت نشده است."))
+
+    @dp.message(Command("archived"))
+    async def list_archived(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        ids = await db.list_inbox_flags(message.chat.id, "archived")
+        await message.answer("پیام‌های بایگانی‌شده (شناسه پیام):\n" + ("\n".join(map(str, ids)) if ids else "هنوز پیامی بایگانی نشده است."))
 
     @dp.message(F.reply_to_message)
     async def reply_to_anonymous(message: Message) -> None:
