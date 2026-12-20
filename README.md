@@ -55,7 +55,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `DATABASE_URL` (use Neon pooled connection URL for long-running app services)
 - `ENCRYPTION_KEY` (Fernet key; keep private)
 - `ADMIN_ID` (numeric Telegram user ID)
-- `NOTRACK_API_KEY` (required for AI text chat and text-based file content)
+- `NVIDIA_API_KEY` (optional; preferred for text chat when `AI_PROVIDER=auto`)\n- `AI_PROVIDER` (`auto`, `nvidia`, or `notrack`; default `auto`)\n- `NVIDIA_MODEL` (default `nvidia/llama-3.1-nemotron-ultra-253b-v1`; set this to a model available to your NVIDIA account)\n- `NOTRACK_API_KEY` (fallback provider when NVIDIA is not configured, or use `AI_PROVIDER=notrack`)
 - `GEMINI_API_KEY` (optional; required only for image understanding, editing, and generation)
 - `GEMINI_VISION_MODEL` (optional; defaults to `gemini-3.8-flash`)
 - `GEMINI_IMAGE_MODEL` (optional; defaults to `gemini-3.1-flash-image`)
@@ -70,7 +70,7 @@ Never commit secrets or send them in chat.
 - This is a best-effort hobby setup, not guaranteed 24/7 hosting: scheduled jobs can be delayed, and there can be short gaps between runs.
 - The API and Next.js dashboard remain in the repository but are not deployed in this minimal free runtime. Core bot messaging, moderation commands, and broadcast delivery run in the scheduled process.
 - GitHub Actions scheduled runs are best-effort and may be delayed or dropped during platform load; scheduling away from the top of the hour reduces, but does not eliminate, this risk. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-- Add these required values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, `ADMIN_ID`, and `NOTRACK_API_KEY`. Add `GEMINI_API_KEY` only if image features should remain enabled. Text chat uses NoTrack; image features use Gemini. Never put secret values in source code or chat.
+- Add these required values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**: `BOT_TOKEN`, `DATABASE_URL`, `ENCRYPTION_KEY`, `ADMIN_ID`, and `NOTRACK_API_KEY`. Add `GEMINI_API_KEY` only if image features should remain enabled. Text chat uses NVIDIA when `NVIDIA_API_KEY` is configured in `auto` mode, otherwise NoTrack; image features use Gemini. The bot does not silently fail over to a second text provider. Never put secret values in source code or chat.
 - The Neon database remains the persistent store; migrations 001–005 were previously applied; apply migration 006 before enabling AI. No paid Render services are used.
 
 
