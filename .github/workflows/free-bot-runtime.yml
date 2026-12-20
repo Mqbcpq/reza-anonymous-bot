@@ -30,23 +30,20 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
-          NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID; do
             if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
           done
-          if [ -z "$NOTRACK_API_KEY" ] && [ -z "$NVIDIA_API_KEY" ]; then echo "Set NVIDIA_API_KEY or NOTRACK_API_KEY"; exit 1; fi
+          if [ -z "$GEMINI_API_KEY" ]; then echo "Missing required repository secret: GEMINI_API_KEY"; exit 1; fi
       - name: Run bot and broadcast worker
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
-          NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          AI_PROVIDER: "auto"
+          AI_PROVIDER: "gemini"
           NVIDIA_MODEL: "nvidia/llama-3.1-nemotron-ultra-253b-v1"
           AI_MAX_TOKENS: "1400"
           AI_TEMPERATURE: "0.35"
