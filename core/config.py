@@ -32,12 +32,16 @@ class Settings(BaseSettings):
             return bool(self.nvidia_api_key)
         if provider == "notrack":
             return bool(self.notrack_api_key)
-        return bool(self.nvidia_api_key or self.notrack_api_key)
+        if provider == "gemini":
+            return bool(self.gemini_api_key)
+        return bool(self.nvidia_api_key or self.notrack_api_key or self.gemini_api_key)
 
     @property
     def active_ai_provider(self) -> str:
         provider = self.ai_provider.strip().lower()
         if provider == "auto":
+            if self.gemini_api_key:
+                return "gemini"
             return "nvidia" if self.nvidia_api_key else "notrack"
         return provider
 
