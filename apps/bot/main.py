@@ -125,7 +125,7 @@ async def run() -> None:
             return
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
-            await message.answer("مسیر این گفتگو پیدا نشد یا منقضی شده است.")
+            await message.answer("مسیر این گفتگو پیدا نشد.")
             return
         try:
             user_id = cipher.decrypt_user_id(route)
@@ -187,7 +187,7 @@ async def run() -> None:
             "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری در صورت وجود، "
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
-            f"رمزگذاری‌شده و حداکثر تا {settings.reply_route_ttl_days} روز نگهداری می‌شود.\n"
+            "رمزگذاری‌شده برای امکان پاسخ‌گویی نگهداری می‌شود تا زمانی که مسیر به‌صورت دستی پاک شود.\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. پیام‌های متنی برای پاسخ‌گویی به NoTrack و عکس‌ها برای تحلیل و ویرایش یا تولید تصویر به Google Gemini فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود."
         )
@@ -255,7 +255,7 @@ async def run() -> None:
             return
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
-            await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
+            await message.answer("مسیر این پیام پیدا نشد.")
             return
         try:
             blocked_id = cipher.decrypt_user_id(route)
@@ -272,7 +272,7 @@ async def run() -> None:
             return
         route = await db.get_route(message.chat.id, message.reply_to_message.message_id)
         if not route:
-            await message.answer("مسیر این پیام پیدا نشد یا منقضی شده است.")
+            await message.answer("مسیر این پیام پیدا نشد.")
             return
         try:
             report_id = await db.add_report(
@@ -304,7 +304,6 @@ async def run() -> None:
             await db.save_route(
                 other_user_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
-                settings.reply_route_ttl_days,
             )
         except Exception:
             log.warning("anonymous_reply_failed")
