@@ -6,7 +6,8 @@ The first AI expansion introduces deterministic task routing and coarse local in
 - Reply suggestion
 - Rewrite, shorten, expand, and correct
 - Translate (target language supplied by caller)
-- Summarize
+- Summarize and classify coarse intent/tone
+- Transcribe short voice/audio messages (opt-in, Gemini, 10 MB limit)
 - Classify coarse intent/tone
 
 ## Safety and privacy
