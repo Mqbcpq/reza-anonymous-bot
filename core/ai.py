@@ -145,11 +145,79 @@ async def _post_with_retries(
     raise RuntimeError(f"Gemini API {label} request failed unexpectedly")
 
 
+async def _generate_gemini_text_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None, system_prompt: str | None) -> tuple[str, bool]:
+    """Generate the main conversational reply using Gemini."""
+    now = asyncio.get_running_loop().time()
+    expired = [key for key, seen in _CONVERSATION_LAST_SEEN.items() if now - seen >= CONVERSATION_TTL_SECONDS]
+    for old_key in expired:
+        _CONVERSATIONS.pop(old_key, None)
+        _CONVERSATION_LAST_SEEN.pop(old_key, None)
+    key = str(conversation_id) if conversation_id is not None else "__default__"
+    if key not in _CONVERSATIONS and len(_CONVERSATIONS) >= MAX_ACTIVE_CONVERSATIONS:
+        oldest = min(_CONVERSATION_LAST_SEEN, key=_CONVERSATION_LAST_SEEN.get)
+        _CONVERSATIONS.pop(oldest, None)
+        _CONVERSATION_LAST_SEEN.pop(oldest, None)
+
+    history = _CONVERSATIONS.get(key, [])
+    contents = [
+        {"role": "model" if item["role"] == "assistant" else "user", "parts": [{"text": item["content"]}]}
+        for item in history
+    ]
+    contents.append({"role": "user", "parts": [{"text": incoming_text[:MAX_MESSAGE_CHARS]}]})
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt or PERSONA}]},
+        "contents": contents,
+        "generationConfig": {
+            "temperature": settings.ai_temperature,
+            "maxOutputTokens": settings.ai_max_tokens,
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {"reply": {"type": "STRING"}, "needs_owner": {"type": "BOOLEAN"}},
+                "required": ["reply", "needs_owner"],
+            },
+        },
+    }
+    api_key = settings.gemini_api_key.get_secret_value()
+    url = "https://generativelanguage.googleapis.com/v1beta/models/" + settings.gemini_vision_model + ":generateContent"
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json"}
+    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=20.0, pool=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(client, url, headers, payload, label="Gemini chat")
+        if response.is_error:
+            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
+    try:
+        data = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Gemini API returned invalid JSON") from exc
+    candidates = data.get("candidates") if isinstance(data, dict) else None
+    if not candidates:
+        raise RuntimeError(f"Gemini API returned no chat candidate: {str(data.get('promptFeedback', data))[:400]}")
+    parts = ((candidates[0].get("content") or {}).get("parts") or []) if isinstance(candidates[0], dict) else []
+    content = "".join(part.get("text", "") for part in parts if isinstance(part, dict)).strip()
+    if not content:
+        raise RuntimeError("Gemini API returned an empty text response")
+    reply, needs_owner = _parse_reply(content)
+    if not needs_owner:
+        _CONVERSATIONS[key] = _trim_history([
+            *history,
+            {"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]},
+            {"role": "assistant", "content": reply},
+        ])
+        _CONVERSATION_LAST_SEEN[key] = now
+    return reply, needs_owner
+
+
 async def generate_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None = None, system_prompt: str | None = None) -> tuple[str, bool]:
     """Generate a context-aware reply through the selected OpenAI-compatible provider."""
     provider = settings.ai_provider.strip().lower()
     if provider == "auto":
-        provider = "nvidia" if settings.nvidia_api_key else "notrack"
+        provider = "gemini" if settings.gemini_api_key else ("nvidia" if settings.nvidia_api_key else "notrack")
+    if provider == "gemini":
+        if not settings.gemini_api_key:
+            raise RuntimeError("GEMINI_API_KEY is required when AI_PROVIDER=gemini")
+        return await _generate_gemini_text_reply(settings, incoming_text, conversation_id, system_prompt)
     if provider == "nvidia":
         if not settings.nvidia_api_key:
             raise RuntimeError("NVIDIA_API_KEY is required when AI_PROVIDER=nvidia")
