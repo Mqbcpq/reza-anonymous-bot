@@ -160,6 +160,31 @@ class Database:
             actor_id, event[:80],
         )
 
+    async def set_inbox_flag(self, chat_id: int, message_id: int, flag: str, enabled: bool) -> None:
+        if flag not in {"favorite", "archived"}:
+            raise ValueError("Unsupported inbox flag")
+        if enabled:
+            await self.require_pool().execute(
+                """INSERT INTO inbox_message_flags(chat_id, message_id, flag)
+                   VALUES($1,$2,$3) ON CONFLICT(chat_id, message_id, flag) DO NOTHING""",
+                chat_id, message_id, flag,
+            )
+        else:
+            await self.require_pool().execute(
+                "DELETE FROM inbox_message_flags WHERE chat_id=$1 AND message_id=$2 AND flag=$3",
+                chat_id, message_id, flag,
+            )
+
+    async def list_inbox_flags(self, chat_id: int, flag: str, limit: int = 30) -> list[int]:
+        if flag not in {"favorite", "archived"}:
+            raise ValueError("Unsupported inbox flag")
+        rows = await self.require_pool().fetch(
+            """SELECT message_id FROM inbox_message_flags
+               WHERE chat_id=$1 AND flag=$2 ORDER BY created_at DESC LIMIT $3""",
+            chat_id, flag, limit,
+        )
+        return [int(row["message_id"]) for row in rows]
+
 
 
     async def has_ai_consent(self, user_id: int) -> bool:
