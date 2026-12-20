@@ -78,8 +78,7 @@ async def run() -> None:
         BotCommand(command="unarchive", description="خروج از بایگانی"),
         BotCommand(command="archived", description="فهرست بایگانی"),
     ]
-    await bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
-    await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=settings.admin_id))
+    # Show the complete feature menu to every user; authorization is still enforced by handlers.\n    await bot.set_my_commands(admin_commands, scope=BotCommandScopeDefault())
     # Images are held in RAM for follow-up edits only; expire after 15 minutes.
     # Keep the cache bounded so concurrent users cannot grow process memory indefinitely.
     recent_images: dict[int, tuple[bytes, str, float]] = {}
