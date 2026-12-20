@@ -78,7 +78,7 @@ async def run() -> None:
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
             "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ پیام‌های متنی برای پاسخ‌گویی به NoTrack و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
+            "دستیار هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده هوش مصنوعی تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.\n"\
             "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
         )
         await message.answer(
@@ -92,9 +92,9 @@ async def run() -> None:
     async def ai_on(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        if not settings.notrack_api_key:
+        if not settings.ai_text_ready:
             await message.answer(
-                "برای فعال‌سازی چت، کلید NOTRACK_API_KEY را در GitHub Secrets ثبت کن. "
+                "برای فعال‌سازی چت، کلید NVIDIA_API_KEY یا NOTRACK_API_KEY را در GitHub Secrets ثبت کن. "
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
@@ -437,7 +437,7 @@ async def run() -> None:
             ai_paused = await db.ai_is_paused_for(message.from_user.id)
             gemini_ready = bool(settings.gemini_api_key) and not ai_paused
             image_ai_ready = bool(message.photo) and gemini_ready
-            text_ai_ready = bool(request_text) and bool(settings.notrack_api_key) and not ai_paused
+            text_ai_ready = bool(request_text) and settings.ai_text_ready and not ai_paused
             if image_ai_ready:
                 try:
                     telegram_file = await bot.get_file(message.photo[-1].file_id)
