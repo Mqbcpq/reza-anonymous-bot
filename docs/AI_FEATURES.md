@@ -7,7 +7,7 @@ The first AI expansion introduces deterministic task routing and coarse local in
 - Rewrite, shorten, expand, and correct
 - Translate (target language supplied by caller)
 - Summarize and classify coarse intent/tone
-- Transcribe short voice/audio messages (opt-in, Gemini, 10 MB limit)
+- Transcribe short voice/audio messages (notice acknowledgement required, Gemini, 10 MB limit)
 - Classify coarse intent/tone
 
 ## Safety and privacy
@@ -18,8 +18,8 @@ The first AI expansion introduces deterministic task routing and coarse local in
 - Do not infer identity or sensitive personal traits.
 - High-risk or urgent-help signals are routed for careful handling, not automatic action.
 
-## Telegram commands and consent
-The bot owner enables the global AI runtime with `/ai_on` and disables it with `/ai_off`. Each sender must opt in using `/ai_enable`; they can withdraw consent with `/ai_disable`. Both global enablement and individual consent are checked before text or image AI processing.
+## Telegram commands and notice
+The bot owner controls the global AI runtime with `/ai_on` and `/ai_off`. Senders see an external-processing notice in `/start` and acknowledge it once with an inline button. There are no user-facing AI enable/disable commands. Both global enablement and the stored acknowledgement are checked before text, image, and audio AI processing. A sender can contact the owner to request that processing stop or to request deletion.
 
 After opting in, send:
 - `/rewrite text` to rewrite
