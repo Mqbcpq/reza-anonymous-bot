@@ -301,3 +301,62 @@ async def generate_vision_reply(settings: Settings, image_bytes: bytes, mime_typ
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured")
     return await _generate_gemini_vision_reply(settings, image_bytes, mime_type, user_prompt)
+
+
+async def generate_audio_transcription(settings: Settings, audio_bytes: bytes, mime_type: str) -> str:
+    """Transcribe a short user-provided audio clip with Gemini."""
+    import base64
+
+    if len(audio_bytes) > 10 * 1024 * 1024:
+        raise ValueError("Input audio exceeds the 10 MB limit")
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
+    api_key = settings.gemini_api_key.get_secret_value()
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + settings.gemini_vision_model
+        + ":generateContent"
+    )
+    payload = {
+        "contents": [{
+            "role": "user",
+            "parts": [
+                {"text": (
+                    "این فایل صوتی را به زبان اصلی، دقیق و بدون خلاصه‌سازی پیاده‌سازی کن. "
+                    "فقط متن گفتار را بنویس؛ اگر بخشی واضح نیست آن را حدس نزن."
+                )},
+                {"inlineData": {
+                    "mimeType": mime_type,
+                    "data": base64.b64encode(audio_bytes).decode("ascii"),
+                }},
+            ],
+        }],
+    }
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=30.0, pool=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(client, url, headers, payload, label="Gemini audio")
+        if response.is_error:
+            detail = response.text[:700].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(f"Gemini audio API HTTP {response.status_code}: {detail}")
+    try:
+        data = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Gemini audio API returned invalid JSON") from exc
+    candidates = data.get("candidates") if isinstance(data, dict) else None
+    if not candidates:
+        raise RuntimeError("Gemini audio API returned no transcription candidate")
+    content = (candidates[0].get("content") or {}) if isinstance(candidates[0], dict) else {}
+    parts = content.get("parts") or []
+    transcript = " ".join(
+        part.get("text", "").strip()
+        for part in parts
+        if isinstance(part, dict) and part.get("text")
+    ).strip()
+    if not transcript:
+        raise RuntimeError("Gemini audio API returned an empty transcription")
+    return transcript[:3500]
