@@ -102,7 +102,7 @@ async def run() -> None:
         if message.from_user.id == settings.admin_id:
             await message.answer(
                 "پنل صاحب ربات فعال است. این ربات ناشناس نیست و مشخصات عمومی فرستنده را به تو نشان می‌دهد.\n"
-                "دستیار هوش مصنوعی با /ai_on توسط مدیر فعال می‌شود و فقط کاربرانی که اطلاعیه پردازش AI را پذیرفته‌اند از آن استفاده می‌کنند. اگر در یک گفتگو دستی پاسخ بدهی، AI همان گفتگو موقتاً متوقف می‌شود؛ برای فعال‌سازی دوباره روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
+                "دستیار هوش مصنوعی با /ai_on توسط مدیر فعال می‌شود. اگر در یک گفتگو دستی پاسخ بدهی، AI همان گفتگو موقتاً متوقف می‌شود؛ برای فعال‌سازی دوباره روی پیام همان مخاطب Reply کن و /ai_resume را بفرست."
             )
             return
         if await db.is_blocked(message.from_user.id):
@@ -128,24 +128,6 @@ async def run() -> None:
             "پیامت به صاحب ربات می‌رسد."
         )
 
-    @dp.callback_query(F.data == "ai_consent_accept")
-    async def accept_ai_notice(callback: CallbackQuery) -> None:
-        if callback.from_user.id == settings.admin_id:
-            await callback.answer("این گزینه برای فرستندگان پیام است.", show_alert=True)
-            return
-        await db.ensure_user(callback.from_user.id)
-        if not settings.ai_text_ready and not settings.gemini_api_key:
-            await callback.answer("سرویس هوش مصنوعی فعلاً پیکربندی نشده است.", show_alert=True)
-            return
-        await db.set_ai_consent(callback.from_user.id, True)
-        await db.add_audit(callback.from_user.id, "ai_notice_accepted")
-        await callback.answer("تأیید ثبت شد.")
-        if callback.message:
-            await callback.message.edit_reply_markup(reply_markup=None)
-            await callback.message.answer("تأییدت ثبت شد. از این پس در صورت فعال بودن سرویس، AI می‌تواند به پیام‌های واجد شرایط پاسخ دهد.")
-
-
-
     @dp.message(Command("ai_on"))
     async def ai_on(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
@@ -158,7 +140,7 @@ async def run() -> None:
             return
         await db.set_ai_enabled(True)
         await db.add_audit(message.from_user.id, "ai_runtime_enabled")
-        await message.answer("هوش مصنوعی سراسری فعال شد؛ فقط کاربرانی که اطلاعیه پردازش AI را پذیرفته‌اند از آن استفاده می‌کنند.")
+        await message.answer("هوش مصنوعی سراسری فعال شد؛ برای کاربران در دسترس است.")
 
     @dp.message(Command("ai_off"))
     async def ai_off(message: Message) -> None:
@@ -282,7 +264,7 @@ async def run() -> None:
             "/block و /report — مسدودسازی یا گزارش پیام با Reply\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/rewrite، /shorten، /expand، /correct، /translate، /summarize، /classify — ابزارهای متن AI\n"
-            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. ویس‌ها با رضایت کاربر می‌توانند به متن تبدیل شوند.\n"
+            "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. ویس‌ها برای تبدیل به متن به سرویس پردازش ارسال می‌شوند.\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
             "پیام‌ها همراه اطلاعات عمومی حساب فرستنده فقط برای صاحب ربات ارسال می‌شوند؛ لینک /myid را به اشتراک بگذار."
@@ -329,7 +311,7 @@ async def run() -> None:
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             "رمزگذاری‌شده برای امکان پاسخ‌گویی نگهداری می‌شود تا زمانی که مسیر به‌صورت دستی پاک شود.\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش یا تولید تصویر به Google Gemini فرستاده می‌شوند. "
-            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. پردازش AI فقط پس از پذیرش یک‌باره اطلاعیه و فعال‌سازی مدیر انجام می‌شود. برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بدهید."
+            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. پردازش AI در صورت فعال بودن توسط مدیر انجام می‌شود. برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بدهید."
         )
 
     @dp.message(Command("broadcast"))
@@ -549,7 +531,7 @@ async def run() -> None:
                 "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
                 "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
                 "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-                "در صورت فعال بودن دستیار، متن پیام برای پردازش به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل یا ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود. برای پذیرش پردازش AI به /start برو و اطلاعیه را یک‌بار تأیید کن. برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بده.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "در صورت فعال بودن دستیار، متن پیام برای پردازش به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل یا ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.  برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بده.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
             await message.answer("حالا می‌توانی مستقیم پیامت را بفرستی.")
@@ -621,7 +603,7 @@ async def run() -> None:
 
             request_text = message.text or message.caption or ""
             ai_paused = await db.ai_is_paused_for(message.from_user.id)
-            ai_allowed = await db.ai_is_enabled() and await db.has_ai_consent(message.from_user.id)
+            ai_allowed = await db.ai_is_enabled() 
             gemini_ready = bool(settings.gemini_api_key) and ai_allowed and not ai_paused
             image_ai_ready = bool(message.photo) and gemini_ready
             text_ai_ready = bool(request_text) and settings.ai_text_ready and ai_allowed and not ai_paused
@@ -812,7 +794,7 @@ async def run() -> None:
                         )
                     except Exception:
                         log.exception("ai_failure_sender_notice_delivery_failed")
-            # Successful delivery stays silent when AI is not opted in or enabled.
+            # Successful delivery stays silent when AI is disabled.
         except Exception as exc:
             # Keep the sender-facing message generic, but retain the real failure
             # and notify the owner so delivery/API/database issues are diagnosable.
