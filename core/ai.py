@@ -146,18 +146,28 @@ async def _post_with_retries(
 
 
 async def generate_reply(settings: Settings, incoming_text: str, conversation_id: int | str | None = None) -> tuple[str, bool]:
-    """Generate text chat replies with the NoTrack OpenAI-compatible API."""
-    if not settings.notrack_api_key:
-        raise RuntimeError("NOTRACK_API_KEY is not configured")
+    """Generate a context-aware reply through the selected OpenAI-compatible provider."""
+    provider = settings.ai_provider.strip().lower()
+    if provider == "auto":
+        provider = "nvidia" if settings.nvidia_api_key else "notrack"
+    if provider == "nvidia":
+        if not settings.nvidia_api_key:
+            raise RuntimeError("NVIDIA_API_KEY is required when AI_PROVIDER=nvidia")
+        api_key = settings.nvidia_api_key.get_secret_value()
+        base_url, model = settings.nvidia_api_base_url.rstrip("/"), settings.nvidia_model
+    elif provider == "notrack":
+        if not settings.notrack_api_key:
+            raise RuntimeError("NOTRACK_API_KEY is required when AI_PROVIDER=notrack")
+        api_key = settings.notrack_api_key.get_secret_value()
+        base_url, model = "https://api.notrack.ai/v1", settings.notrack_model
+    else:
+        raise RuntimeError("AI_PROVIDER must be auto, nvidia, or notrack")
+
     now = asyncio.get_running_loop().time()
-    expired = [
-        key for key, seen in _CONVERSATION_LAST_SEEN.items()
-        if now - seen >= CONVERSATION_TTL_SECONDS
-    ]
+    expired = [key for key, seen in _CONVERSATION_LAST_SEEN.items() if now - seen >= CONVERSATION_TTL_SECONDS]
     for old_key in expired:
         _CONVERSATIONS.pop(old_key, None)
         _CONVERSATION_LAST_SEEN.pop(old_key, None)
-
     key = str(conversation_id) if conversation_id is not None else "__default__"
     if key not in _CONVERSATIONS and len(_CONVERSATIONS) >= MAX_ACTIVE_CONVERSATIONS:
         oldest = min(_CONVERSATION_LAST_SEEN, key=_CONVERSATION_LAST_SEEN.get)
@@ -166,62 +176,42 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
 
     history = _CONVERSATIONS.get(key, [])
     messages = [{"role": "system", "content": PERSONA}]
-    messages.extend(
-        {"role": item["role"], "content": item["content"]}
-        for item in history
-    )
+    messages.extend({"role": item["role"], "content": item["content"]} for item in history)
     messages.append({"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]})
     payload = {
-        "model": "notrack-uncensored",
+        "model": model,
         "messages": messages,
-        "temperature": 0.4,
-        "max_tokens": 1200,
+        "temperature": settings.ai_temperature,
+        "max_tokens": settings.ai_max_tokens,
         "response_format": {"type": "json_object"},
     }
-    api_key = settings.notrack_api_key.get_secret_value()
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    timeout = httpx.Timeout(
-        connect=15.0,
-        read=settings.ai_timeout_seconds,
-        write=20.0,
-        pool=15.0,
-    )
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "Accept": "application/json"}
+    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=20.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await _post_with_retries(
-            client,
-            "https://api.notrack.ai/v1/chat/completions",
-            headers,
-            payload,
-            label="NoTrack chat",
+            client, f"{base_url}/chat/completions", headers, payload, label=f"{provider} chat"
         )
         if response.is_error:
             detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
-            raise RuntimeError(f"NoTrack API HTTP {response.status_code}: {detail}")
-
+            raise RuntimeError(f"{provider} API HTTP {response.status_code}: {detail}")
     try:
         data = response.json()
     except (ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError("NoTrack API returned invalid JSON") from exc
+        raise RuntimeError(f"{provider} API returned invalid JSON") from exc
     choices = data.get("choices") if isinstance(data, dict) else None
     if not choices:
-        raise RuntimeError(f"NoTrack API returned no chat choice: {str(data)[:400]}")
+        raise RuntimeError(f"{provider} API returned no chat choice: {str(data)[:400]}")
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("NoTrack API returned an empty text response")
-
+        raise RuntimeError(f"{provider} API returned an empty text response")
     reply, needs_owner = _parse_reply(content)
     if not needs_owner:
-        updated = [
+        _CONVERSATIONS[key] = _trim_history([
             *history,
             {"role": "user", "content": incoming_text[:MAX_MESSAGE_CHARS]},
             {"role": "assistant", "content": reply},
-        ]
-        _CONVERSATIONS[key] = _trim_history(updated)
+        ])
         _CONVERSATION_LAST_SEEN[key] = now
     return reply, needs_owner
 
