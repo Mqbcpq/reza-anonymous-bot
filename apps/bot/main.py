@@ -382,7 +382,6 @@ async def run() -> None:
             await db.save_route(
                 recipient_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
-                settings.reply_route_ttl_days,
             )
             await db.add_message_event(
                 sender_fingerprint,
