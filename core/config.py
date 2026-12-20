@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     rate_limit_per_hour: int = Field(default=20, ge=1, le=500)
     market_api_base: str | None = None
     notrack_api_key: SecretStr | None = None
+    nvidia_api_key: SecretStr | None = None
+    ai_provider: str = "auto"
+    nvidia_api_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "nvidia/llama-3.1-nemotron-ultra-253b-v1"
+    notrack_model: str = "notrack-uncensored"
+    ai_temperature: float = Field(default=0.35, ge=0, le=1.5)
+    ai_max_tokens: int = Field(default=1400, ge=128, le=4096)
     gemini_api_key: SecretStr | None = None
     gemini_vision_model: str = "gemini-3.8-flash"
     gemini_image_model: str = "gemini-3.1-flash-image"
