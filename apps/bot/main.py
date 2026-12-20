@@ -78,14 +78,37 @@ async def run() -> None:
         await message.answer(
             "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
             "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
-            "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-            "دستیار هوش مصنوعی فقط پس از فعال‌سازی توسط مدیر و رضایت شما (/ai_enable) فعال می‌شود؛ پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده هوش مصنوعی تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود. برای لغو رضایت از /ai_disable استفاده کن.\n"\
-            "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود.\nلطفاً پیام خود را مجدداً ارسال کنید."
+            "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"
+            "در صورت فعال بودن دستیار، متن پیام برای پردازش به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack)، "
+            "عکس برای تحلیل یا ویرایش و ویس برای تبدیل به متن به Google Gemini فرستاده می‌شود. "
+            "اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود. برای پذیرش پردازش AI، یک‌بار دکمه زیر را بزن؛ "
+            "این انتخاب دستور روشن/خاموش جداگانه‌ای ندارد.\n"
+            "همچنین اطلاعیه‌های مدیریتی برای کاربران ثبت‌شده ارسال می‌شود."
+        ,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="متوجه شدم و می‌پذیرم", callback_data="ai_consent_accept")
+            ]])
         )
         await message.answer(
-            "از این به بعد می‌توانی مستقیم متن، عکس، ویدئو، ویس یا فایل بفرستی؛ "
-            "پیامت به صاحب ربات می‌رسد و در صورت امکان هوش مصنوعی هم پاسخ می‌دهد."
+            "بعد از خواندن اطلاعیه می‌توانی پیام، عکس، ویدئو، ویس یا فایل بفرستی؛ "
+            "پیامت به صاحب ربات می‌رسد."
         )
+
+    @dp.callback_query(F.data == "ai_consent_accept")
+    async def accept_ai_notice(callback: CallbackQuery) -> None:
+        if callback.from_user.id == settings.admin_id:
+            await callback.answer("این گزینه برای فرستندگان پیام است.", show_alert=True)
+            return
+        await db.ensure_user(callback.from_user.id)
+        if not settings.ai_text_ready and not settings.gemini_api_key:
+            await callback.answer("سرویس هوش مصنوعی فعلاً پیکربندی نشده است.", show_alert=True)
+            return
+        await db.set_ai_consent(callback.from_user.id, True)
+        await db.add_audit(callback.from_user.id, "ai_notice_accepted")
+        await callback.answer("تأیید ثبت شد.")
+        if callback.message:
+            await callback.message.edit_reply_markup(reply_markup=None)
+            await callback.message.answer("تأییدت ثبت شد. از این پس در صورت فعال بودن سرویس، AI می‌تواند به پیام‌های واجد شرایط پاسخ دهد.")
 
 
 
@@ -101,7 +124,7 @@ async def run() -> None:
             return
         await db.set_ai_enabled(True)
         await db.add_audit(message.from_user.id, "ai_runtime_enabled")
-        await message.answer("هوش مصنوعی سراسری فعال شد. فقط کاربران دارای رضایت /ai_enable از آن استفاده می‌کنند.")
+        await message.answer("هوش مصنوعی سراسری فعال شد؛ فقط کاربرانی که اطلاعیه پردازش AI را پذیرفته‌اند از آن استفاده می‌کنند.")
 
     @dp.message(Command("ai_off"))
     async def ai_off(message: Message) -> None:
@@ -122,33 +145,6 @@ async def run() -> None:
         )
 
 
-    @dp.message(Command("ai_enable"))
-    async def ai_enable_for_user(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            await message.answer("برای فعال‌سازی سراسری از /ai_on استفاده کن.")
-            return
-        await db.ensure_user(message.from_user.id)
-        if not await db.identity_notice_seen(message.from_user.id):
-            await message.answer("ابتدا /start را بزن و اطلاعیه حریم خصوصی را بخوان.")
-            return
-        if not settings.ai_text_ready and not settings.gemini_api_key:
-            await message.answer("سرویس هوش مصنوعی فعلاً پیکربندی نشده است.")
-            return
-        await db.set_ai_consent(message.from_user.id, True)
-        await db.add_audit(message.from_user.id, "ai_user_opt_in")
-        await message.answer("رضایتت ثبت شد. متن و تصویرت در صورت فعال بودن AI برای پردازش به سرویس مربوط فرستاده می‌شود. برای لغو هر زمان /ai_disable را بفرست.")
-
-    @dp.message(Command("ai_disable"))
-    async def ai_disable_for_user(message: Message) -> None:
-        if message.from_user.id == settings.admin_id:
-            await message.answer("برای خاموش‌کردن سراسری از /ai_off استفاده کن.")
-            return
-        await db.ensure_user(message.from_user.id)
-        await db.set_ai_consent(message.from_user.id, False)
-        await db.add_audit(message.from_user.id, "ai_user_opt_out")
-        recent_images.pop(message.from_user.id, None)
-        await message.answer("رضایت پردازش AI لغو شد. پیام‌هایت دیگر برای پاسخ‌گویی هوش مصنوعی به سرویس بیرونی فرستاده نمی‌شوند.")
-
     async def run_writing_task(message: Message, task: AITask) -> None:
         if message.from_user.id == settings.admin_id:
             return
@@ -157,7 +153,7 @@ async def run() -> None:
             await message.answer("هوش مصنوعی فعلاً توسط مدیر خاموش است.")
             return
         if not await db.has_ai_consent(message.from_user.id):
-            await message.answer("برای استفاده از ابزارهای AI ابتدا /ai_enable را بزن.")
+            await message.answer("ابتدا اطلاعیه پردازش AI را در /start تأیید کن.")
             return
         if not settings.ai_text_ready:
             await message.answer("سرویس پردازش متن فعلاً پیکربندی نشده است.")
@@ -301,7 +297,7 @@ async def run() -> None:
             "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
             "رمزگذاری‌شده برای امکان پاسخ‌گویی نگهداری می‌شود تا زمانی که مسیر به‌صورت دستی پاک شود.\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش یا تولید تصویر به Google Gemini فرستاده می‌شوند. "
-            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. پردازش AI فقط با رضایت /ai_enable و فعال‌سازی مدیر انجام می‌شود."
+            "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. پردازش AI فقط پس از پذیرش یک‌باره اطلاعیه و فعال‌سازی مدیر انجام می‌شود. برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بدهید."
         )
 
     @dp.message(Command("broadcast"))
@@ -475,7 +471,7 @@ async def run() -> None:
                 "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
                 "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
                 "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-                "دستیار هوش مصنوعی فقط پس از فعال‌سازی توسط مدیر و رضایت شما (/ai_enable) فعال می‌شود؛ پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود. برای لغو رضایت از /ai_disable استفاده کن.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "دستیار هوش مصنوعی فقط پس از فعال‌سازی توسط مدیر و رضایت شما (/ai_enable) فعال می‌شود؛ پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود. برای درخواست توقف پردازش AI به صاحب ربات پیام بده.\nلطفاً پیام خود را مجدداً ارسال کنید."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
             await message.answer("حالا می‌توانی مستقیم پیامت را بفرستی.")
