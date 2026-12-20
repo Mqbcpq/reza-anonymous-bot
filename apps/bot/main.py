@@ -221,6 +221,10 @@ async def run() -> None:
     async def summarize_text(message: Message) -> None:
         await run_writing_task(message, AITask.SUMMARIZE)
 
+    @dp.message(Command("classify"))
+    async def classify_text(message: Message) -> None:
+        await run_writing_task(message, AITask.CLASSIFY)
+
     @dp.message(Command("ai_resume"))
     async def ai_resume(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
@@ -248,7 +252,7 @@ async def run() -> None:
             "/report — گزارش پیام با Reply به پیام\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/ai_enable و /ai_disable — فعال‌سازی یا لغو رضایت AI\n"
-            "/rewrite، /shorten، /expand، /correct، /translate، /summarize — ابزارهای نگارش و ترجمه AI\n"
+            "/rewrite، /shorten، /expand، /correct، /translate، /summarize، /classify — ابزارهای متن AI\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود.\n"
             "/ai_resume — فعال‌کردن دوباره AI در گفتگوی انتخاب‌شده (فقط صاحب ربات)\n"
             "/price — مشاهده نرخ‌های بازار\n"
