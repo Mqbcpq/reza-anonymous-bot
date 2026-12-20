@@ -176,6 +176,7 @@ async def run() -> None:
                 AITask.CORRECT: "/correct متن موردنظر",
                 AITask.TRANSLATE: "/translate German | متن موردنظر",
                 AITask.SUMMARIZE: "/summarize متن موردنظر",
+                AITask.CLASSIFY: "/classify متن موردنظر",
             }
             await message.answer("متن را بعد از دستور بنویس. نمونه:\n" + examples[task])
             return
