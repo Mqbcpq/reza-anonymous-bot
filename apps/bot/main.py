@@ -13,6 +13,7 @@ from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
 from core.ai import generate_reply, generate_vision_reply
+from services.ai_features import AITask, build_task_prompt
 from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, generate_image_with_gemini
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -98,13 +99,17 @@ async def run() -> None:
                 "کلید را داخل چت یا GitHub قرار نده."
             )
             return
-        await message.answer("هوش مصنوعی به‌صورت پیش‌فرض فعال است؛ نیازی به /ai_on نیست.")
+        await db.set_ai_enabled(True)
+        await db.add_audit(message.from_user.id, "ai_runtime_enabled")
+        await message.answer("هوش مصنوعی سراسری فعال شد. فقط کاربران دارای رضایت /ai_enable از آن استفاده می‌کنند.")
 
     @dp.message(Command("ai_off"))
     async def ai_off(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
-        await message.answer("خاموش‌کردن سراسری AI حذف شده است. برای توقف AI فقط در یک گفتگو، دستی به همان کاربر Reply بده.")
+        await db.set_ai_enabled(False)
+        await db.add_audit(message.from_user.id, "ai_runtime_disabled")
+        await message.answer("هوش مصنوعی برای همه کاربران خاموش شد.")
 
     @dp.message(Command("ai_status"))
     async def ai_status(message: Message) -> None:
@@ -435,9 +440,10 @@ async def run() -> None:
 
             request_text = message.text or message.caption or ""
             ai_paused = await db.ai_is_paused_for(message.from_user.id)
-            gemini_ready = bool(settings.gemini_api_key) and not ai_paused
+            ai_allowed = await db.ai_is_enabled() and await db.has_ai_consent(message.from_user.id)
+            gemini_ready = bool(settings.gemini_api_key) and ai_allowed and not ai_paused
             image_ai_ready = bool(message.photo) and gemini_ready
-            text_ai_ready = bool(request_text) and settings.ai_text_ready and not ai_paused
+            text_ai_ready = bool(request_text) and settings.ai_text_ready and ai_allowed and not ai_paused
             if image_ai_ready:
                 try:
                     telegram_file = await bot.get_file(message.photo[-1].file_id)
