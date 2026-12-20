@@ -31,6 +31,7 @@ jobs:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
           for key in BOT_TOKEN DATABASE_URL ENCRYPTION_KEY ADMIN_ID NOTRACK_API_KEY; do
             if [ -z "${!key}" ]; then echo "Missing required repository secret: $key"; exit 1; fi
@@ -43,6 +44,8 @@ jobs:
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          AI_PROVIDER: "auto"
           RATE_LIMIT_PER_HOUR: "20"
           REPLY_ROUTE_TTL_DAYS: "7"
         run: python -m apps.service.github_actions
