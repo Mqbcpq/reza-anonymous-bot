@@ -27,9 +27,6 @@ class Database:
         """Remove expired routing metadata and old rate-limit counters; never store message bodies."""
         pool = self.require_pool()
         await pool.execute(
-            "DELETE FROM reply_routes_v3 WHERE expires_at <= now()"
-        )
-        await pool.execute(
             "DELETE FROM message_events WHERE created_at < now() - interval '7 days'"
         )
 
@@ -82,19 +79,19 @@ class Database:
                VALUES($1,$2,$3)""", sender_fingerprint, recipient_fingerprint, route_id,
         )
 
-    async def save_route(self, chat_id: int, message_id: int, encrypted_sender: str, ttl_days: int) -> None:
+    async def save_route(self, chat_id: int, message_id: int, encrypted_sender: str) -> None:
         await self.require_pool().execute(
             """INSERT INTO reply_routes_v3(chat_id, message_id, encrypted_sender_id, expires_at)
-               VALUES($1,$2,$3,now()+($4 * interval '1 day'))
+               VALUES($1,$2,$3,NULL)
                ON CONFLICT(chat_id, message_id) DO UPDATE
-               SET encrypted_sender_id=EXCLUDED.encrypted_sender_id, expires_at=EXCLUDED.expires_at""",
-            chat_id, message_id, encrypted_sender, ttl_days,
+               SET encrypted_sender_id=EXCLUDED.encrypted_sender_id, expires_at=NULL""",
+            chat_id, message_id, encrypted_sender,
         )
 
     async def get_route(self, chat_id: int, message_id: int) -> str | None:
         row = await self.require_pool().fetchrow(
             """SELECT encrypted_sender_id FROM reply_routes_v3
-               WHERE chat_id=$1 AND message_id=$2 AND expires_at > now()""", chat_id, message_id,
+               WHERE chat_id=$1 AND message_id=$2""", chat_id, message_id,
         )
         return row["encrypted_sender_id"] if row else None
 
