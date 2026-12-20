@@ -47,6 +47,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AI_PROVIDER: "auto"
+          NVIDIA_MODEL: "nvidia/llama-3.1-nemotron-ultra-253b-v1"
+          AI_MAX_TOKENS: "1400"
+          AI_TEMPERATURE: "0.35"
           RATE_LIMIT_PER_HOUR: "20"
           REPLY_ROUTE_TTL_DAYS: "7"
         run: python -m apps.service.github_actions
