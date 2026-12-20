@@ -17,5 +17,16 @@ The first AI expansion introduces deterministic task routing and coarse local in
 - Do not infer identity or sensitive personal traits.
 - High-risk or urgent-help signals are routed for careful handling, not automatic action.
 
+## Telegram commands and consent
+The bot owner enables the global AI runtime with `/ai_on` and disables it with `/ai_off`. Each sender must opt in using `/ai_enable`; they can withdraw consent with `/ai_disable`. Both global enablement and individual consent are checked before text or image AI processing.
+
+After opting in, send:
+- `/rewrite text` to rewrite
+- `/shorten text` to shorten
+- `/expand text` to expand
+- `/correct text` to correct spelling and grammar
+- `/translate German | text` to translate into the requested language
+- `/summarize text` to summarize
+
 ## Integration
 Call `build_task_prompt(task, text, target_language)`, then pass the returned prompt to the configured provider only when the user has been clearly informed and the applicable AI feature is enabled. Keep provider credentials in environment secrets. Use explicit user confirmation before sending generated replies.
