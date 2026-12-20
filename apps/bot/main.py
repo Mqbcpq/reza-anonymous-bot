@@ -5,7 +5,7 @@ import time
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand, BotCommandScopeDefault, BotCommandScopeChat)
 from pydantic import ValidationError
 
 from core.config import Settings
@@ -45,6 +45,41 @@ async def run() -> None:
     market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
+    
+    # Persistent Telegram command menu beside the message input.
+    user_commands = [
+        BotCommand(command="start", description="شروع و نمایش راهنما"),
+        BotCommand(command="help", description="راهنمای امکانات"),
+        BotCommand(command="privacy", description="حریم خصوصی"),
+        BotCommand(command="myid", description="لینک ارسال پیام"),
+        BotCommand(command="rewrite", description="بازنویسی متن"),
+        BotCommand(command="shorten", description="کوتاه‌کردن متن"),
+        BotCommand(command="expand", description="گسترش متن"),
+        BotCommand(command="correct", description="اصلاح نگارش"),
+        BotCommand(command="translate", description="ترجمه متن"),
+        BotCommand(command="summarize", description="خلاصه‌سازی متن"),
+        BotCommand(command="classify", description="تشخیص موضوع و لحن"),
+        BotCommand(command="price", description="نرخ‌های بازار"),
+        BotCommand(command="report", description="گزارش پیام با Reply"),
+        BotCommand(command="block", description="مسدودسازی با Reply"),
+    ]
+    admin_commands = user_commands + [
+        BotCommand(command="ai_on", description="فعال‌سازی سراسری AI"),
+        BotCommand(command="ai_off", description="غیرفعال‌سازی سراسری AI"),
+        BotCommand(command="ai_status", description="وضعیت AI"),
+        BotCommand(command="ai_resume", description="ازسرگیری AI در گفتگو"),
+        BotCommand(command="broadcast", description="ارسال اطلاعیه"),
+        BotCommand(command="addchannel", description="افزودن کانال"),
+        BotCommand(command="removechannel", description="حذف کانال"),
+        BotCommand(command="favorite", description="افزودن به علاقه‌مندی"),
+        BotCommand(command="unfavorite", description="حذف از علاقه‌مندی"),
+        BotCommand(command="favorites", description="فهرست علاقه‌مندی‌ها"),
+        BotCommand(command="archive", description="بایگانی پیام"),
+        BotCommand(command="unarchive", description="خروج از بایگانی"),
+        BotCommand(command="archived", description="فهرست بایگانی"),
+    ]
+    await bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
+    await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=settings.admin_id))
     # Images are held in RAM for follow-up edits only; expire after 15 minutes.
     # Keep the cache bounded so concurrent users cannot grow process memory indefinitely.
     recent_images: dict[int, tuple[bytes, str, float]] = {}
@@ -245,11 +280,7 @@ async def run() -> None:
         await message.answer(
             "راهنمای ربات\n"
             "/myid — دریافت لینک عمومی ربات برای پیام به صاحب ربات\n"
-            "/block — مسدودسازی فرستنده با Reply به پیام\n"
-            "/report — گزارش پیام با Reply به پیام\n"
-            "/favorite و /unfavorite — مدیریت علاقه‌مندی پیام (فقط مدیر)\n"
-            "/archive و /unarchive — مدیریت بایگانی پیام (فقط مدیر)\n"
-            "/favorites و /archived — فهرست پیام‌های علامت‌گذاری‌شده (فقط مدیر)\n"
+            "/block و /report — مسدودسازی یا گزارش پیام با Reply\n"
             "/privacy — توضیح حریم خصوصی\n"
             "/rewrite، /shorten، /expand، /correct، /translate، /summarize، /classify — ابزارهای متن AI\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. ویس‌ها با رضایت کاربر می‌توانند به متن تبدیل شوند.\n"
