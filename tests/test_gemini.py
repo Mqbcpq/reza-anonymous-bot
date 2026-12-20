@@ -21,11 +21,12 @@ class FakeResponse:
         return self._data
 
 
-def make_settings():
+def make_settings(ai_provider="auto"):
     return Settings(
         database_url=SecretStr("postgresql://user:pass@localhost/db"),
         encryption_key=SecretStr("test-encryption-key"),
         admin_id=1,
+        ai_provider=ai_provider,
         gemini_api_key=SecretStr("gemini-test-key"),
         notrack_api_key=SecretStr("notrack-test-key"),
     )
@@ -138,7 +139,7 @@ def test_notrack_text_reply_uses_openai_compatible_chat_api(monkeypatch):
 
     monkeypatch.setattr(ai.httpx, "AsyncClient", FakeAsyncClient)
     reply, needs_owner = asyncio.run(
-        ai.generate_reply(make_settings(), "سلام", conversation_id="notrack-text-test")
+        ai.generate_reply(make_settings(ai_provider="notrack"), "سلام", conversation_id="notrack-text-test")
     )
 
     assert reply == "سلام، خوبی؟"
