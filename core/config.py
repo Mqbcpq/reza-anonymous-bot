@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     encryption_key: SecretStr
     admin_id: int
     redis_url: SecretStr | None = None
+    telegram_api_base_url: str | None = None
     webhook_secret: SecretStr | None = None
     dashboard_api_token: SecretStr | None = None
     rate_limit_per_hour: int = Field(default=500, ge=1, le=500)
