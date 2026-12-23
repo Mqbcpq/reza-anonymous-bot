@@ -154,7 +154,7 @@ async def _post_with_retries(
         if response.status_code not in RETRYABLE_STATUS_CODES:
             return response
 
-        if attempt == MAX_ATTEMPTS - 1:
+        if attempt == attempt_limit - 1:
             detail = response.text[:700].replace("\n", " ")
             raise RuntimeError(
                 f"AI API {label} temporary HTTP {response.status_code}: {detail}"
@@ -453,14 +453,83 @@ async def _generate_gemini_vision_reply(
     return answer[:3500]
 
 
+
+async def _generate_nvidia_vision_reply(
+    settings: Settings,
+    image_bytes: bytes,
+    mime_type: str,
+    user_prompt: str,
+) -> str:
+    """Analyze an image with NVIDIA's hosted vision-language model."""
+    import base64
+
+    if not settings.nvidia_api_key:
+        raise RuntimeError("NVIDIA_API_KEY is not configured")
+    api_key = settings.nvidia_api_key.get_secret_value()
+    image_data = base64.b64encode(image_bytes).decode("ascii")
+    payload = {
+        "model": settings.nvidia_vision_model,
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_data}"}},
+                {"type": "text", "text": (
+                    "تو یک دستیار فارسی‌زبان هستی. تصویر را با دقت بررسی کن، فقط درباره چیزهایی "
+                    "که واقعاً دیده می‌شوند حرف بزن، اگر مطمئن نیستی صریح بگو و هویت یا اطلاعات "
+                    "حساس افراد را حدس نزن. پاسخ کوتاه، روشن و مفید بده.\\n\\n"
+                    + user_prompt[:4000]
+                )},
+            ],
+        }],
+        "temperature": 0.2,
+        "max_tokens": min(settings.ai_max_tokens, 2048),
+        "stream": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=30.0, pool=15.0)
+    response = await _post_with_retries(
+        _get_http_client(),
+        f"{settings.nvidia_api_base_url.rstrip('/')}/chat/completions",
+        headers,
+        payload,
+        label="NVIDIA vision",
+        timeout=timeout,
+        max_attempts=3,
+    )
+    if response.is_error:
+        detail = response.text[:700].replace(api_key, "[REDACTED]").replace("\\n", " ")
+        raise RuntimeError(f"NVIDIA vision API HTTP {response.status_code}: {detail}")
+    try:
+        data = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("NVIDIA vision API returned invalid JSON") from exc
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not choices:
+        raise RuntimeError(f"NVIDIA vision API returned no choice: {str(data)[:400]}")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        answer = " ".join(
+            part.get("text", "").strip()
+            for part in content if isinstance(part, dict) and part.get("text")
+        ).strip()
+    else:
+        answer = content.strip() if isinstance(content, str) else ""
+    if not answer:
+        raise RuntimeError("NVIDIA vision API returned an empty response")
+    return answer[:3500]
+
+
 async def generate_vision_reply(settings: Settings, image_bytes: bytes, mime_type: str,
                                 user_prompt: str = "این تصویر را بررسی کن و اگر لازم است درباره آن توضیح بده.") -> str:
-    """Analyze images with Gemini only; no provider fallback."""
+    """Analyze images with NVIDIA VLM; image understanding is independent of Gemini."""
     if len(image_bytes) > 10 * 1024 * 1024:
         raise ValueError("Input image exceeds the 10 MB limit")
-    if not settings.gemini_api_key:
-        raise RuntimeError("GEMINI_API_KEY is not configured")
-    return await _generate_gemini_vision_reply(settings, image_bytes, mime_type, user_prompt)
+    return await _generate_nvidia_vision_reply(settings, image_bytes, mime_type, user_prompt)
 
 
 async def generate_audio_transcription(settings: Settings, audio_bytes: bytes, mime_type: str) -> str:
