@@ -201,7 +201,7 @@ async def _generate_gemini_text_reply(settings: Settings, incoming_text: str, co
     needs_owner = False
     # Gemini may occasionally ignore the JSON schema. Give it one focused
     # repair attempt instead of failing the anonymous-message flow immediately.
-client = _get_http_client()
+    client = _get_http_client()
     for format_attempt in range(2):
         response = await _post_with_retries(
             client, url, headers, payload, label="Gemini chat", timeout=timeout
@@ -308,7 +308,7 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
     needs_owner = False
     # Some OpenAI-compatible providers occasionally return malformed JSON.
     # Retry once with the invalid answer as context and an explicit repair request.
-client = _get_http_client()
+    client = _get_http_client()
     for format_attempt in range(2):
         response = await _post_with_retries(
             client, f"{base_url}/chat/completions", headers, payload,
