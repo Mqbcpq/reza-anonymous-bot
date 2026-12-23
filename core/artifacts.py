@@ -5,6 +5,8 @@ import httpx
 from aiogram.types import BufferedInputFile
 
 IMAGE_TIMEOUT_SECONDS = 180
+MAX_DOCUMENT_SIZE_BYTES = 150 * 1024 * 1024
+MAX_DOCX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
 
 
 def is_image_request(text: str) -> bool:
@@ -160,8 +162,8 @@ async def generate_image_with_gemini(settings, prompt: str, image_bytes: bytes |
 
 def extract_document_text(payload: bytes, filename: str, max_chars: int = 20000) -> str:
     """Extract readable text from common user documents for AI processing."""
-    if len(payload) > 10 * 1024 * 1024:
-        raise ValueError("فایل بزرگ‌تر از ۱۰ مگابایت است.")
+    if len(payload) > MAX_DOCUMENT_SIZE_BYTES:
+        raise ValueError("حجم فایل از سقف ۱۵۰ مگابایت بیشتر است.")
     name = filename.casefold()
     stream = BytesIO(payload)
     if name.endswith(".docx"):
@@ -183,3 +185,83 @@ def extract_document_text(payload: bytes, filename: str, max_chars: int = 20000)
     if not text:
         raise ValueError("متن قابل‌خواندن در فایل پیدا نشد.")
     return text[:max_chars]
+
+
+
+def extract_document_text_from_path(
+    path: str | Path, filename: str, max_chars: int = 20000
+) -> str:
+    """Extract bounded text from a downloaded file without loading the file into RAM."""
+    file_path = Path(path)
+    size = file_path.stat().st_size
+    if size > MAX_DOCUMENT_SIZE_BYTES:
+        raise ValueError("حجم فایل از سقف ۱۵۰ مگابایت بیشتر است.")
+
+    name = filename.casefold()
+    parts: list[str] = []
+    remaining = max_chars
+
+    def add_text(value: str) -> None:
+        nonlocal remaining
+        if remaining <= 0 or not value:
+            return
+        value = value.strip()
+        if not value:
+            return
+        piece = value[:remaining]
+        parts.append(piece)
+        remaining -= len(piece) + 1
+
+    if name.endswith(".docx"):
+        import zipfile
+
+        try:
+            with zipfile.ZipFile(file_path) as archive:
+                entries = archive.infolist()
+                expanded_size = sum(entry.file_size for entry in entries)
+                if expanded_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise ValueError("حجم بازشده فایل Word بیش از حد مجاز است.")
+                for entry in entries:
+                    if entry.file_size > 0 and (
+                        entry.compress_size == 0
+                        or entry.file_size / entry.compress_size > 200
+                    ):
+                        raise ValueError("ساختار فشرده‌سازی فایل Word ایمن نیست.")
+        except zipfile.BadZipFile as exc:
+            raise ValueError("فایل Word معتبر نیست.") from exc
+
+        from docx import Document
+
+        document = Document(str(file_path))
+        for paragraph in document.paragraphs:
+            add_text(paragraph.text)
+            if remaining <= 0:
+                break
+        if remaining > 0:
+            for table in document.tables:
+                for row in table.rows:
+                    add_text(" | ".join(cell.text for cell in row.cells))
+                    if remaining <= 0:
+                        break
+                if remaining <= 0:
+                    break
+    elif name.endswith(".pdf"):
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(file_path), strict=False)
+        for page in reader.pages:
+            add_text(page.extract_text() or "")
+            if remaining <= 0:
+                break
+    elif name.endswith((".txt", ".md", ".csv", ".json", ".log", ".xml", ".html", ".htm")):
+        with file_path.open("r", encoding="utf-8-sig", errors="replace") as stream:
+            add_text(stream.read(max_chars))
+    else:
+        raise ValueError(
+            "فعلاً پردازش فایل‌های TXT، MD، CSV، JSON، LOG، XML، HTML، DOCX و PDF پشتیبانی می‌شود."
+        )
+
+    extracted = "\n".join(parts).strip()
+    if not extracted:
+        raise ValueError("متن قابل‌خواندن در فایل پیدا نشد.")
+    return extracted
