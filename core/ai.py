@@ -90,7 +90,7 @@ def _parse_reply(content: str) -> tuple[str, bool]:
     if not isinstance(parsed.get("needs_owner"), bool):
         raise ValueError("NVIDIA response JSON did not contain a boolean needs_owner")
 
-    return parsed["reply"].strip()[:3500], parsed["needs_owner"]
+    return parsed["reply"].strip(), parsed["needs_owner"]
 
 
 async def _post_with_retries(
