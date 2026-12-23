@@ -182,23 +182,57 @@ async def _generate_gemini_text_reply(settings: Settings, incoming_text: str, co
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + settings.gemini_vision_model + ":generateContent"
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json"}
     timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=20.0, pool=15.0)
+    content = ""
+    reply = ""
+    needs_owner = False
+    # Gemini may occasionally ignore the JSON schema. Give it one focused
+    # repair attempt instead of failing the anonymous-message flow immediately.
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await _post_with_retries(client, url, headers, payload, label="Gemini chat")
-        if response.is_error:
-            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
-            raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
-    try:
-        data = response.json()
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError("Gemini API returned invalid JSON") from exc
-    candidates = data.get("candidates") if isinstance(data, dict) else None
-    if not candidates:
-        raise RuntimeError(f"Gemini API returned no chat candidate: {str(data.get('promptFeedback', data))[:400]}")
-    parts = ((candidates[0].get("content") or {}).get("parts") or []) if isinstance(candidates[0], dict) else []
-    content = "".join(part.get("text", "") for part in parts if isinstance(part, dict)).strip()
-    if not content:
-        raise RuntimeError("Gemini API returned an empty text response")
-    reply, needs_owner = _parse_reply(content)
+        for format_attempt in range(2):
+            response = await _post_with_retries(
+                client, url, headers, payload, label="Gemini chat"
+            )
+            if response.is_error:
+                detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+                raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
+            try:
+                data = response.json()
+            except (ValueError, json.JSONDecodeError) as exc:
+                raise RuntimeError("Gemini API returned invalid JSON") from exc
+            candidates = data.get("candidates") if isinstance(data, dict) else None
+            if not candidates:
+                raise RuntimeError(
+                    f"Gemini API returned no chat candidate: "
+                    f"{str(data.get('promptFeedback', data))[:400]}"
+                )
+            parts = (
+                ((candidates[0].get("content") or {}).get("parts") or [])
+                if isinstance(candidates[0], dict) else []
+            )
+            content = "".join(
+                part.get("text", "") for part in parts if isinstance(part, dict)
+            ).strip()
+            if not content:
+                raise RuntimeError("Gemini API returned an empty text response")
+            try:
+                reply, needs_owner = _parse_reply(content)
+                break
+            except ValueError:
+                if format_attempt == 1:
+                    log.exception("Gemini returned invalid reply JSON after repair attempt")
+                    raise
+                log.warning("Gemini returned malformed reply JSON; requesting one format-only retry")
+                payload["contents"].extend([
+                    {"role": "model", "parts": [{"text": content[:MAX_MESSAGE_CHARS]}]},
+                    {"role": "user", "parts": [{
+                        "text": (
+                            "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
+                            "فقط یک شیء JSON معتبر مطابق schema برگردان؛ دقیقاً شامل "
+                            "reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا حصار "
+                            "Markdown بیرون JSON ننویس."
+                        )
+                    }]},
+                ])
     if not needs_owner:
         _CONVERSATIONS[key] = _trim_history([
             *history,
