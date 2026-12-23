@@ -10,10 +10,10 @@ class Database:
     async def connect(self) -> None:
         self.pool = await asyncpg.create_pool(
             self.settings.database_url.get_secret_value(),
-            # Keep a small idle footprint while allowing concurrent Telegram
-            # handlers to use the database without waiting behind five slots.
-            min_size=1,
-            max_size=10,
+            # Keep several connections warm and allow moderate concurrent DB work.
+            # The pool remains bounded to avoid exhausting the managed DB quota.
+            min_size=5,
+            max_size=15,
             max_inactive_connection_lifetime=300,
             command_timeout=15,
             ssl="require",
