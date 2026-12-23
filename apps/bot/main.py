@@ -921,7 +921,7 @@ async def run() -> None:
             allowed_updates=dp.resolve_used_update_types(),
             # Bound concurrent update tasks to prevent bursts from exhausting
             # database connections or memory while keeping normal traffic parallel.
-            tasks_concurrency_limit=50,
+            tasks_concurrency_limit=100,
             close_bot_session=True,
         )
     finally:
