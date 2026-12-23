@@ -1,4 +1,24 @@
 services:
+  # Private Telegram Bot API server: required for downloads above Telegram's
+  # hosted Bot API 20 MB limit. Keep it in the same Render region as the bot.
+  - type: pserv
+    name: telegram-bot-api
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./telegram-bot-api/Dockerfile
+    dockerContext: ./telegram-bot-api
+    autoDeployTrigger: commit
+    disk:
+      name: telegram-bot-api-data
+      mountPath: /var/lib/telegram-bot-api
+      sizeGB: 5
+    envVars:
+      - key: TELEGRAM_API_ID
+        sync: false
+      - key: TELEGRAM_API_HASH
+        sync: false
+
   - type: worker
     name: reza-anonymous-telegram-bot
     runtime: python
@@ -6,7 +26,7 @@ services:
     region: frankfurt
     buildCommand: pip install -r requirements.txt
     startCommand: python -m apps.service.render_worker
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: BOT_TOKEN
         sync: false
@@ -16,9 +36,20 @@ services:
         sync: false
       - key: ADMIN_ID
         sync: false
-      - key: AI_API_KEY
+      - key: NOTRACK_API_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AI_PROVIDER
+        value: "notrack"
+      - key: AI_MAX_TOKENS
+        value: "4096"
       - key: RATE_LIMIT_PER_HOUR
-        value: "20"
+        value: "500"
       - key: REPLY_ROUTE_TTL_DAYS
         value: "7"
+      - key: TELEGRAM_API_BASE_URL
+        fromService:
+          type: pserv
+          name: telegram-bot-api
+          property: hostport
