@@ -484,6 +484,7 @@ async def _generate_nvidia_vision_reply(
         "temperature": 0.2,
         "max_tokens": min(settings.ai_max_tokens, 2048),
         "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
