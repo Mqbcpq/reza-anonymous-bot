@@ -16,7 +16,7 @@ from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
-from core.ai import generate_reply, generate_vision_reply, generate_audio_transcription
+from core.ai import generate_reply, generate_audio_transcription
 from services.ai_features import AITask, build_task_prompt
 from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, extract_document_text_from_path, generate_image_with_gemini
 
@@ -530,43 +530,9 @@ async def run() -> None:
         if message.from_user.id == settings.admin_id:
             # Let the owner test image analysis/editing directly in the bot chat.
             # Owner test images are never forwarded or recorded as anonymous messages.
-            if not message.photo:
-                return
-            if not settings.gemini_api_key:
-                await message.answer("کلید پردازش عکس تنظیم نشده است. وضعیت را با /ai_status بررسی کن.")
-                return
-            try:
-                telegram_file = await bot.get_file(message.photo[-1].file_id)
-                photo_stream = await bot.download_file(telegram_file.file_path)
-                photo_bytes = (
-                    photo_stream.getvalue()
-                    if hasattr(photo_stream, "getvalue")
-                    else photo_stream.read()
-                )
-                mime_type = "image/jpeg"
-                owner_prompt = message.caption or ""
-                if is_image_edit_request(owner_prompt):
-                    edited = await generate_image_with_gemini(
-                        settings,
-                        owner_prompt or "این عکس را با حفظ محتوای اصلی بهبود بده.",
-                        image_bytes=photo_bytes,
-                        mime_type=mime_type,
-                    )
-                    await bot.send_photo(
-                        message.chat.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨"
-                    )
-                else:
-                    vision_answer = await generate_vision_reply(
-                        settings,
-                        photo_bytes,
-                        mime_type,
-                        owner_prompt or "این عکس چه چیزی را نشان می‌دهد؟",
-                    )
-                    await message.answer(vision_answer)
-            except Exception as exc:
-                log.exception("owner_photo_test_failed")
+            if message.photo:
                 await message.answer(
-                    f"آزمایش عکس ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}"
+                    "پردازش تصویری غیرفعال است. برای آزمایش API متنی، درخواستت را به‌صورت متن ارسال کن."
                 )
             return
         if await db.is_blocked(message.from_user.id):
@@ -652,7 +618,6 @@ async def run() -> None:
             ai_paused = await db.ai_is_paused_for(message.from_user.id)
             ai_allowed = await db.ai_is_enabled() 
             gemini_ready = bool(settings.gemini_api_key) and ai_allowed and not ai_paused
-            image_ai_ready = bool(message.photo) and gemini_ready
             text_ai_ready = bool(request_text) and settings.ai_text_ready and ai_allowed and not ai_paused
             document_ai_ready = bool(message.document) and settings.ai_text_ready and ai_allowed and not ai_paused
             if document_ai_ready:
@@ -724,74 +689,12 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("document_failure_admin_notice_delivery_failed")
-            elif image_ai_ready:
-                try:
-                    telegram_file = await bot.get_file(message.photo[-1].file_id)
-                    photo_stream = await bot.download_file(telegram_file.file_path)
-                    photo_bytes = photo_stream.getvalue() if hasattr(photo_stream, "getvalue") else photo_stream.read()
-                    mime_type = "image/jpeg"
-                    await cleanup_recent_images()
-                    if message.from_user.id not in recent_images and len(recent_images) >= 200:
-                        oldest_user = min(recent_images, key=lambda uid: recent_images[uid][2])
-                        recent_images.pop(oldest_user, None)
-                    recent_images[message.from_user.id] = (photo_bytes, mime_type, time.monotonic())
-                    if is_image_edit_request(request_text):
-                        edited = await generate_image_with_gemini(
-                            settings,
-                            request_text or "حسّن الصورة بشكل طبیعی مع الحفاظ على محتواها الأساسي.",
-                            image_bytes=photo_bytes,
-                            mime_type=mime_type,
-                        )
-                        await bot.send_photo(message.from_user.id, edited, caption="نسخه ویرایش‌شده آماده شد 🎨")
-                        await notify_owner_ai_replied()
-                        recent_images.pop(message.from_user.id, None)
-                    else:
-                        vision_answer = await generate_vision_reply(
-                            settings, photo_bytes, mime_type,
-                            request_text or "این عکس چه چیزی را نشان می‌دهد؟"
-                        )
-                        await bot.send_message(message.from_user.id, vision_answer)
-                        await notify_owner_ai_replied()
-                except Exception as exc:
-                    log.exception("photo_ai_processing_failed")
-                    error_detail = str(exc).lower()
-                    if "http 503" in error_detail and "content safety screening" in error_detail:
-                        sender_notice = (
-                            "سرویس بررسی عکس فعلاً از سمت ارائه‌دهنده در دسترس نیست. "
-                            "پیامت به مدیر ربات رسیده؛ لطفاً کمی بعد دوباره عکس را بفرست."
-                        )
-                    else:
-                        sender_notice = (
-                            "پردازش عکس فعلاً انجام نشد. پیامت به مدیر ربات رسیده؛ "
-                            "لطفاً کمی بعد دوباره تلاش کن."
-                        )
-                    await bot.send_message(message.from_user.id, sender_notice)
-                    try:
-                        await bot.send_message(
-                            settings.admin_id,
-                            f"⚠️ پردازش عکس ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}",
-                            reply_to_message_id=copied.message_id,
-                        )
-                    except Exception:
-                        log.warning("photo_failure_admin_notice_delivery_failed")
-            elif message.photo:
-                # Never silently fall through to text-only AI for a photo caption:
-                # that would imply the model had actually inspected the image.
-                if not ai_allowed:
-                    sender_notice = "هوش مصنوعی فعلاً توسط مدیر غیرفعال است؛ عکس و کپشن پردازش نشد."
-                elif ai_paused:
-                    sender_notice = "پاسخ‌گویی هوش مصنوعی برای این گفتگو موقتاً متوقف شده است. عکس به مدیر ربات ارسال شد."
-                elif not settings.gemini_api_key:
-                    sender_notice = (
-                        "عکس به مدیر ربات رسید، اما تحلیل عکس فعال نیست؛ "
-                        "کلید Gemini برای پردازش تصویر تنظیم نشده است. کپشن به‌تنهایی به‌جای تحلیل عکس پردازش نشد."
-                    )
-                else:
-                    sender_notice = "پردازش عکس در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کن."
-                await bot.send_message(message.from_user.id, sender_notice)
-                log.warning(
-                    "photo_ai_unavailable ai_enabled=%s ai_paused=%s gemini_configured=%s",
-                    ai_allowed, ai_paused, bool(settings.gemini_api_key),
+            elif message.photo and not request_text:
+                await bot.send_message(
+                    message.from_user.id,
+                    "تحلیل محتوای خودِ عکس در این ربات غیرفعال شده است. "
+                    "اگر می‌خواهی هوش مصنوعی به چیزی پاسخ بدهد، درخواستت را در کپشن عکس بنویس؛ "
+                    "متن کپشن از طریق API متنی پردازش می‌شود و تصویر برای مدل ارسال نخواهد شد.",
                 )
             elif gemini_ready and (message.voice or message.audio):
                 try:
