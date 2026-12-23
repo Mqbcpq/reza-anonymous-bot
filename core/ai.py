@@ -289,25 +289,48 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "Accept": "application/json"}
     timeout = httpx.Timeout(connect=15.0, read=settings.ai_timeout_seconds, write=20.0, pool=15.0)
+    content = ""
+    reply = ""
+    needs_owner = False
+    # Some OpenAI-compatible providers occasionally return malformed JSON.
+    # Retry once with the invalid answer as context and an explicit repair request.
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await _post_with_retries(
-            client, f"{base_url}/chat/completions", headers, payload, label=f"{provider} chat"
-        )
-        if response.is_error:
-            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
-            raise RuntimeError(f"{provider} API HTTP {response.status_code}: {detail}")
-    try:
-        data = response.json()
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"{provider} API returned invalid JSON") from exc
-    choices = data.get("choices") if isinstance(data, dict) else None
-    if not choices:
-        raise RuntimeError(f"{provider} API returned no chat choice: {str(data)[:400]}")
-    message = choices[0].get("message") if isinstance(choices[0], dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError(f"{provider} API returned an empty text response")
-    reply, needs_owner = _parse_reply(content)
+        for format_attempt in range(2):
+            response = await _post_with_retries(
+                client, f"{base_url}/chat/completions", headers, payload,
+                label=f"{provider} chat",
+            )
+            if response.is_error:
+                detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+                raise RuntimeError(f"{provider} API HTTP {response.status_code}: {detail}")
+            try:
+                data = response.json()
+            except (ValueError, json.JSONDecodeError) as exc:
+                raise RuntimeError(f"{provider} API returned invalid JSON") from exc
+            choices = data.get("choices") if isinstance(data, dict) else None
+            if not choices:
+                raise RuntimeError(f"{provider} API returned no chat choice: {str(data)[:400]}")
+            message = choices[0].get("message") if isinstance(choices[0], dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(content, str) or not content.strip():
+                raise RuntimeError(f"{provider} API returned an empty text response")
+            try:
+                reply, needs_owner = _parse_reply(content)
+                break
+            except ValueError:
+                if format_attempt == 1:
+                    log.exception("%s returned invalid reply JSON after repair attempt", provider)
+                    raise
+                log.warning("%s returned malformed reply JSON; requesting one format-only retry", provider)
+                payload["messages"].extend([
+                    {"role": "assistant", "content": content[:MAX_MESSAGE_CHARS]},
+                    {"role": "user", "content": (
+                        "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
+                        "فقط یک شیء JSON معتبر مطابق قالب درخواستی برگردان؛ دقیقاً "
+                        "شامل reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا "
+                        "حصار Markdown بیرون JSON ننویس."
+                    )},
+                ])
     if not needs_owner:
         _CONVERSATIONS[key] = _trim_history([
             *history,
