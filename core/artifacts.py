@@ -156,3 +156,30 @@ async def generate_image_with_gemini(settings, prompt: str, image_bytes: bytes |
         settings.gemini_api_key.get_secret_value(), settings.gemini_image_model,
         prompt, image_bytes=image_bytes, mime_type=mime_type,
     )
+
+
+def extract_document_text(payload: bytes, filename: str, max_chars: int = 20000) -> str:
+    """Extract readable text from common user documents for AI processing."""
+    if len(payload) > 10 * 1024 * 1024:
+        raise ValueError("فایل بزرگ‌تر از ۱۰ مگابایت است.")
+    name = filename.casefold()
+    stream = BytesIO(payload)
+    if name.endswith(".docx"):
+        from docx import Document
+        document = Document(stream)
+        text = "\n".join(p.text for p in document.paragraphs)
+        for table in document.tables:
+            for row in table.rows:
+                text += "\n" + " | ".join(cell.text for cell in row.cells)
+    elif name.endswith(".pdf"):
+        from pypdf import PdfReader
+        reader = PdfReader(stream)
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    elif name.endswith((".txt", ".md", ".csv", ".json", ".log", ".xml", ".html", ".htm")):
+        text = payload.decode("utf-8-sig", errors="replace")
+    else:
+        raise ValueError("فعلاً پردازش فایل‌های TXT، MD، CSV، JSON، LOG، XML، HTML، DOCX و PDF پشتیبانی می‌شود.")
+    text = text.strip()
+    if not text:
+        raise ValueError("متن قابل‌خواندن در فایل پیدا نشد.")
+    return text[:max_chars]
