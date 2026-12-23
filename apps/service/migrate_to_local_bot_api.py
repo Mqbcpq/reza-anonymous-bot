@@ -15,10 +15,13 @@ async def main() -> None:
             "Set CONFIRM_TELEGRAM_LOGOUT=YES only when ready to migrate."
         )
 
-    async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.post(f"https://api.telegram.org/bot{token}/logOut")
-        response.raise_for_status()
-        result = response.json()
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(f"https://api.telegram.org/bot{token}/logOut")
+            response.raise_for_status()
+            result = response.json()
+    except httpx.HTTPError as exc:
+        raise SystemExit(f"Telegram logout request failed ({type(exc).__name__}).") from None
 
     if not result.get("ok"):
         raise SystemExit("Telegram rejected logOut: " + str(result.get("description", "unknown error")))
