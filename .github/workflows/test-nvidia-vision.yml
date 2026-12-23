@@ -1,0 +1,79 @@
+name: Test NVIDIA vision models
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/test-nvidia-vision.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test hosted NVIDIA vision endpoints
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import base64, json, os, struct, time, zlib
+          import urllib.request, urllib.error
+
+          key = os.environ.get("NVIDIA_API_KEY", "").strip()
+          if not key:
+              print("RESULT: NVIDIA_API_KEY secret is missing")
+              raise SystemExit(2)
+
+          # Build a simple 64x64 RGB PNG locally; no external image is uploaded.
+          w = h = 64
+          raw = b"".join(b"\x00" + bytes([90, 150, 210]) * w for _ in range(h))
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+          png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw))
+                 + chunk(b"IEND", b""))
+          image_url = "data:image/png;base64," + base64.b64encode(png).decode()
+
+          models = [
+              "thinkingmachines/Inkling-2-Mini",
+              "thinkingmachines/Inkling-2-Small",
+              "qwen/qwen4-35b-a3b",
+          ]
+          for model in models:
+              payload = {
+                  "model": model,
+                  "messages": [{
+                      "role": "user",
+                      "content": [
+                          {"type": "text", "text": "Describe this simple image in a few words."},
+                          {"type": "image_url", "image_url": {"url": image_url}},
+                      ],
+                  }],
+                  "max_tokens": 64,
+                  "temperature": 0,
+                  "stream": False,
+              }
+              req = urllib.request.Request(
+                  "https://integrate.api.nvidia.com/v1/chat/completions",
+                  data=json.dumps(payload).encode(),
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              started = time.monotonic()
+              try:
+                  with urllib.request.urlopen(req, timeout=75) as resp:
+                      body = json.loads(resp.read().decode())
+                      answer = body.get("choices", [{}])[0].get("message", {}).get("content", "")
+                      status = "PASS" if isinstance(answer, str) and answer.strip() else "EMPTY"
+                      print(f"{model}: {status} HTTP {resp.status} in {time.monotonic()-started:.1f}s")
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read(1000).decode("utf-8", "replace").replace("\n", " ")
+                  print(f"{model}: FAIL HTTP {exc.code} in {time.monotonic()-started:.1f}s — {detail}")
+              except Exception as exc:
+                  print(f"{model}: FAIL {type(exc).__name__} in {time.monotonic()-started:.1f}s")
+          PY
