@@ -19,6 +19,29 @@ from core.artifacts import is_image_request, is_image_edit_request, is_file_requ
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
 
+TELEGRAM_TEXT_LIMIT = 3900
+
+
+def split_telegram_text(text: str, limit: int = TELEGRAM_TEXT_LIMIT) -> list[str]:
+    """Split long AI text into Telegram-safe chunks without dropping content."""
+    remaining = text.strip()
+    chunks: list[str] = []
+    while remaining:
+        if len(remaining) <= limit:
+            chunks.append(remaining)
+            break
+        cut = remaining.rfind("\n", 0, limit + 1)
+        if cut < limit // 2:
+            cut = remaining.rfind(" ", 0, limit + 1)
+        if cut < limit // 2:
+            cut = limit
+        chunk = remaining[:cut].strip()
+        if chunk:
+            chunks.append(chunk)
+        remaining = remaining[cut:].strip()
+    return chunks
+
+
 
 async def run() -> None:
     settings = Settings()
@@ -45,6 +68,15 @@ async def run() -> None:
     market = MarketProvider()
     bot = Bot(settings.bot_token.get_secret_value())
     dp = Dispatcher()
+
+    async def send_ai_response(chat_id: int, text: str) -> None:
+        """Deliver an AI answer as as many Telegram messages as needed."""
+        chunks = split_telegram_text(text)
+        for index, chunk in enumerate(chunks):
+            await bot.send_message(chat_id, chunk)
+            if index < len(chunks) - 1:
+                # Telegram private-chat throughput is limited; avoid 429s.
+                await asyncio.sleep(1.05)
     
     # Persistent Telegram command menu beside the message input.
     user_commands = [
@@ -195,7 +227,7 @@ async def run() -> None:
             if needs_owner:
                 await message.answer("این درخواست به بررسی مدیر نیاز دارد.")
             else:
-                await message.answer(answer)
+                await send_ai_response(message.chat.id, answer)
         except ValueError as exc:
             await message.answer(str(exc))
         except Exception:
@@ -761,10 +793,7 @@ async def run() -> None:
                             "پیامت دریافت شد و برای بررسی به مدیر ربات ارجاع داده شد.",
                         )
                     else:
-                        await bot.send_message(
-                            message.from_user.id,
-                            ai_text,
-                        )
+                        await send_ai_response(message.from_user.id, ai_text)
                         await notify_owner_ai_replied()
                 except Exception as exc:
                     log.exception("ai_reply_failed")
