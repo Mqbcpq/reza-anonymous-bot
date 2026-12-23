@@ -16,7 +16,7 @@ from core.config import Settings
 from core.db import Database
 from core.privacy import RouteCipher
 from core.market import MarketProvider
-from core.ai import generate_reply, generate_audio_transcription
+from core.ai import generate_reply, generate_vision_reply, generate_audio_transcription
 from services.ai_features import AITask, build_task_prompt
 from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, extract_document_text_from_path, generate_image_with_gemini
 
@@ -618,6 +618,8 @@ async def run() -> None:
             ai_paused = await db.ai_is_paused_for(message.from_user.id)
             ai_allowed = await db.ai_is_enabled() 
             gemini_ready = bool(settings.gemini_api_key) and ai_allowed and not ai_paused
+            nvidia_vision_ready = bool(settings.nvidia_api_key) and ai_allowed and not ai_paused
+            image_ai_ready = bool(message.photo) and nvidia_vision_ready
             text_ai_ready = bool(request_text) and settings.ai_text_ready and ai_allowed and not ai_paused
             document_ai_ready = bool(message.document) and settings.ai_text_ready and ai_allowed and not ai_paused
             if document_ai_ready:
@@ -689,13 +691,41 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("document_failure_admin_notice_delivery_failed")
-            elif message.photo and not request_text:
-                await bot.send_message(
-                    message.from_user.id,
-                    "تحلیل محتوای خودِ عکس در این ربات غیرفعال شده است. "
-                    "اگر می‌خواهی هوش مصنوعی به چیزی پاسخ بدهد، درخواستت را در کپشن عکس بنویس؛ "
-                    "متن کپشن از طریق API متنی پردازش می‌شود و تصویر برای مدل ارسال نخواهد شد.",
-                )
+            elif image_ai_ready:
+                try:
+                    telegram_file = await bot.get_file(message.photo[-1].file_id)
+                    photo_stream = await bot.download_file(telegram_file.file_path)
+                    photo_bytes = photo_stream.getvalue() if hasattr(photo_stream, "getvalue") else photo_stream.read()
+                    vision_answer = await generate_vision_reply(
+                        settings, photo_bytes, "image/jpeg",
+                        request_text or "این عکس چه چیزی را نشان می‌دهد؟"
+                    )
+                    await bot.send_message(message.from_user.id, vision_answer)
+                    await notify_owner_ai_replied()
+                except Exception as exc:
+                    log.exception("photo_ai_processing_failed")
+                    await bot.send_message(
+                        message.from_user.id,
+                        "پردازش عکس با هوش مصنوعی NVIDIA فعلاً انجام نشد. لطفاً کمی بعد دوباره تلاش کن."
+                    )
+                    try:
+                        await bot.send_message(
+                            settings.admin_id,
+                            f"⚠️ پردازش عکس ناموفق بود: {type(exc).__name__}: {str(exc)[:500]}",
+                            reply_to_message_id=copied.message_id,
+                        )
+                    except Exception:
+                        log.warning("photo_failure_admin_notice_delivery_failed")
+            elif message.photo:
+                if not ai_allowed:
+                    sender_notice = "هوش مصنوعی فعلاً توسط مدیر غیرفعال است؛ عکس پردازش نشد."
+                elif ai_paused:
+                    sender_notice = "پاسخ‌گویی هوش مصنوعی برای این گفتگو موقتاً متوقف شده است."
+                elif not settings.nvidia_api_key:
+                    sender_notice = "کلید NVIDIA برای تحلیل عکس تنظیم نشده است؛ عکس به مدیر ربات ارسال شد."
+                else:
+                    sender_notice = "تحلیل عکس فعلاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کن."
+                await bot.send_message(message.from_user.id, sender_notice)
             elif gemini_ready and (message.voice or message.audio):
                 try:
                     audio_message = message.voice or message.audio
