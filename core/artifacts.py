@@ -1,5 +1,6 @@
 import base64
 from io import BytesIO
+from pathlib import Path
 
 import httpx
 from aiogram.types import BufferedInputFile
