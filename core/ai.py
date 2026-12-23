@@ -22,7 +22,7 @@ PERSONA = """تو دستیار هوش مصنوعی ربات هستی؛ خود ص
 """
 
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 5  # Retry transient NoTrack API/network failures with backoff.
+MAX_ATTEMPTS = 3  # Bound transient retries so a failed provider cannot stall replies for too long.
 
 # Short-lived process-local context; message text is not persisted in the database.
 # AI context is RAM-only, bounded per sender and automatically expires after inactivity.
@@ -30,9 +30,22 @@ _CONVERSATIONS: dict[str, list[dict[str, str]]] = {}
 _CONVERSATION_LAST_SEEN: dict[str, float] = {}
 CONVERSATION_TTL_SECONDS = 48 * 60 * 60
 MAX_ACTIVE_CONVERSATIONS = 1500
-MAX_HISTORY_MESSAGES = 44
-MAX_HISTORY_CHARS = 70_000
-MAX_MESSAGE_CHARS = 6_000
+MAX_HISTORY_MESSAGES = 12
+MAX_HISTORY_CHARS = 12_000
+MAX_MESSAGE_CHARS = 4_000
+
+# Reuse HTTP connections (DNS/TLS + keep-alive) across AI requests.
+_HTTP_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
+        _HTTP_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=15.0, read=90.0, write=20.0, pool=15.0),
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0),
+        )
+    return _HTTP_CLIENT
 
 
 def _trim_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -100,10 +113,11 @@ async def _post_with_retries(
     payload: dict,
     *,
     label: str,
+    timeout: httpx.Timeout | None = None,
 ) -> httpx.Response:
     for attempt in range(MAX_ATTEMPTS):
         try:
-            response = await client.post(url, headers=headers, json=payload)
+            response = await client.post(url, headers=headers, json=payload, timeout=timeout)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             if attempt == MAX_ATTEMPTS - 1:
                 raise RuntimeError(
@@ -187,52 +201,52 @@ async def _generate_gemini_text_reply(settings: Settings, incoming_text: str, co
     needs_owner = False
     # Gemini may occasionally ignore the JSON schema. Give it one focused
     # repair attempt instead of failing the anonymous-message flow immediately.
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for format_attempt in range(2):
-            response = await _post_with_retries(
-                client, url, headers, payload, label="Gemini chat"
+client = _get_http_client()
+    for format_attempt in range(2):
+        response = await _post_with_retries(
+            client, url, headers, payload, label="Gemini chat", timeout=timeout
+        )
+        if response.is_error:
+            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
+        try:
+            data = response.json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Gemini API returned invalid JSON") from exc
+        candidates = data.get("candidates") if isinstance(data, dict) else None
+        if not candidates:
+            raise RuntimeError(
+                f"Gemini API returned no chat candidate: "
+                f"{str(data.get('promptFeedback', data))[:400]}"
             )
-            if response.is_error:
-                detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
-                raise RuntimeError(f"Gemini API HTTP {response.status_code}: {detail}")
-            try:
-                data = response.json()
-            except (ValueError, json.JSONDecodeError) as exc:
-                raise RuntimeError("Gemini API returned invalid JSON") from exc
-            candidates = data.get("candidates") if isinstance(data, dict) else None
-            if not candidates:
-                raise RuntimeError(
-                    f"Gemini API returned no chat candidate: "
-                    f"{str(data.get('promptFeedback', data))[:400]}"
-                )
-            parts = (
-                ((candidates[0].get("content") or {}).get("parts") or [])
-                if isinstance(candidates[0], dict) else []
-            )
-            content = "".join(
-                part.get("text", "") for part in parts if isinstance(part, dict)
-            ).strip()
-            if not content:
-                raise RuntimeError("Gemini API returned an empty text response")
-            try:
-                reply, needs_owner = _parse_reply(content)
-                break
-            except ValueError:
-                if format_attempt == 1:
-                    log.exception("Gemini returned invalid reply JSON after repair attempt")
-                    raise
-                log.warning("Gemini returned malformed reply JSON; requesting one format-only retry")
-                payload["contents"].extend([
-                    {"role": "model", "parts": [{"text": content[:MAX_MESSAGE_CHARS]}]},
-                    {"role": "user", "parts": [{
-                        "text": (
-                            "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
-                            "فقط یک شیء JSON معتبر مطابق schema برگردان؛ دقیقاً شامل "
-                            "reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا حصار "
-                            "Markdown بیرون JSON ننویس."
-                        )
-                    }]},
-                ])
+        parts = (
+            ((candidates[0].get("content") or {}).get("parts") or [])
+            if isinstance(candidates[0], dict) else []
+        )
+        content = "".join(
+            part.get("text", "") for part in parts if isinstance(part, dict)
+        ).strip()
+        if not content:
+            raise RuntimeError("Gemini API returned an empty text response")
+        try:
+            reply, needs_owner = _parse_reply(content)
+            break
+        except ValueError:
+            if format_attempt == 1:
+                log.exception("Gemini returned invalid reply JSON after repair attempt")
+                raise
+            log.warning("Gemini returned malformed reply JSON; requesting one format-only retry")
+            payload["contents"].extend([
+                {"role": "model", "parts": [{"text": content[:MAX_MESSAGE_CHARS]}]},
+                {"role": "user", "parts": [{
+                    "text": (
+                        "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
+                        "فقط یک شیء JSON معتبر مطابق schema برگردان؛ دقیقاً شامل "
+                        "reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا حصار "
+                        "Markdown بیرون JSON ننویس."
+                    )
+                }]},
+            ])
     if not needs_owner:
         _CONVERSATIONS[key] = _trim_history([
             *history,
@@ -294,43 +308,43 @@ async def generate_reply(settings: Settings, incoming_text: str, conversation_id
     needs_owner = False
     # Some OpenAI-compatible providers occasionally return malformed JSON.
     # Retry once with the invalid answer as context and an explicit repair request.
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for format_attempt in range(2):
-            response = await _post_with_retries(
-                client, f"{base_url}/chat/completions", headers, payload,
-                label=f"{provider} chat",
-            )
-            if response.is_error:
-                detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
-                raise RuntimeError(f"{provider} API HTTP {response.status_code}: {detail}")
-            try:
-                data = response.json()
-            except (ValueError, json.JSONDecodeError) as exc:
-                raise RuntimeError(f"{provider} API returned invalid JSON") from exc
-            choices = data.get("choices") if isinstance(data, dict) else None
-            if not choices:
-                raise RuntimeError(f"{provider} API returned no chat choice: {str(data)[:400]}")
-            message = choices[0].get("message") if isinstance(choices[0], dict) else None
-            content = message.get("content") if isinstance(message, dict) else None
-            if not isinstance(content, str) or not content.strip():
-                raise RuntimeError(f"{provider} API returned an empty text response")
-            try:
-                reply, needs_owner = _parse_reply(content)
-                break
-            except ValueError:
-                if format_attempt == 1:
-                    log.exception("%s returned invalid reply JSON after repair attempt", provider)
-                    raise
-                log.warning("%s returned malformed reply JSON; requesting one format-only retry", provider)
-                payload["messages"].extend([
-                    {"role": "assistant", "content": content[:MAX_MESSAGE_CHARS]},
-                    {"role": "user", "content": (
-                        "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
-                        "فقط یک شیء JSON معتبر مطابق قالب درخواستی برگردان؛ دقیقاً "
-                        "شامل reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا "
-                        "حصار Markdown بیرون JSON ننویس."
-                    )},
-                ])
+client = _get_http_client()
+    for format_attempt in range(2):
+        response = await _post_with_retries(
+            client, f"{base_url}/chat/completions", headers, payload,
+            label=f"{provider} chat", timeout=timeout,
+        )
+        if response.is_error:
+            detail = response.text[:1000].replace(api_key, "[REDACTED]").replace("\\n", " ")
+            raise RuntimeError(f"{provider} API HTTP {response.status_code}: {detail}")
+        try:
+            data = response.json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"{provider} API returned invalid JSON") from exc
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not choices:
+            raise RuntimeError(f"{provider} API returned no chat choice: {str(data)[:400]}")
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError(f"{provider} API returned an empty text response")
+        try:
+            reply, needs_owner = _parse_reply(content)
+            break
+        except ValueError:
+            if format_attempt == 1:
+                log.exception("%s returned invalid reply JSON after repair attempt", provider)
+                raise
+            log.warning("%s returned malformed reply JSON; requesting one format-only retry", provider)
+            payload["messages"].extend([
+                {"role": "assistant", "content": content[:MAX_MESSAGE_CHARS]},
+                {"role": "user", "content": (
+                    "پاسخ قبلی قالب JSON معتبر نداشت. همان پاسخ را اصلاح کن و "
+                    "فقط یک شیء JSON معتبر مطابق قالب درخواستی برگردان؛ دقیقاً "
+                    "شامل reply (رشته) و needs_owner (بولی) باشد. هیچ متن یا "
+                    "حصار Markdown بیرون JSON ننویس."
+                )},
+            ])
     if not needs_owner:
         _CONVERSATIONS[key] = _trim_history([
             *history,
