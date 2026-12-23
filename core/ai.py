@@ -118,8 +118,10 @@ async def _post_with_retries(
     *,
     label: str,
     timeout: httpx.Timeout | None = None,
+    max_attempts: int | None = None,
 ) -> httpx.Response:
-    for attempt in range(MAX_ATTEMPTS):
+    attempt_limit = max_attempts or MAX_ATTEMPTS
+    for attempt in range(attempt_limit):
         try:
             request_started_at = asyncio.get_running_loop().time()
             try:
@@ -131,15 +133,15 @@ async def _post_with_retries(
                     raise
                 response = await client.post(url, headers=headers, json=payload)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            if attempt == MAX_ATTEMPTS - 1:
+            if attempt == attempt_limit - 1:
                 raise RuntimeError(
-                    f"AI API {label} unavailable after {MAX_ATTEMPTS} attempts: "
+                    f"AI API {label} unavailable after {attempt_limit} attempts: "
                     f"{type(exc).__name__}"
                 ) from exc
             delay = (2 ** attempt) + random.random()
             log.warning(
                 "AI API %s connection/timeout error; retry %s/%s in %.1fs: %s",
-                label, attempt + 1, MAX_ATTEMPTS - 1, delay, type(exc).__name__,
+                label, attempt + 1, attempt_limit - 1, delay, type(exc).__name__,
             )
             await asyncio.sleep(delay)
             continue
@@ -169,7 +171,7 @@ async def _post_with_retries(
             delay = (2 ** attempt) + random.random()
         log.warning(
             "AI API %s returned HTTP %s; retry %s/%s in %.1fs",
-            label, response.status_code, attempt + 1, MAX_ATTEMPTS - 1, delay,
+            label, response.status_code, attempt + 1, attempt_limit - 1, delay,
         )
         await asyncio.sleep(delay)
 
@@ -421,7 +423,9 @@ async def _generate_gemini_vision_reply(
     )
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await _post_with_retries(
-            client, url, headers, payload, label="Gemini vision"
+            client, url, headers, payload, label="Gemini vision",
+            # Vision capacity spikes are common; allow a longer bounded recovery window.
+            max_attempts=5,
         )
         if response.is_error:
             detail = response.text[:700].replace(api_key, "[REDACTED]").replace("\\n", " ")
