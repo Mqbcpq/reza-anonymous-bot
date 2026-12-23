@@ -4,7 +4,7 @@ services:
   - type: pserv
     name: telegram-bot-api
     runtime: docker
-    plan: starter
+    plan: 1c-2g
     region: frankfurt
     dockerfilePath: ./telegram-bot-api/Dockerfile
     dockerContext: ./telegram-bot-api
@@ -22,7 +22,7 @@ services:
   - type: worker
     name: reza-anonymous-telegram-bot
     runtime: python
-    plan: starter
+    plan: 1c-2g
     region: frankfurt
     buildCommand: pip install -r requirements.txt
     startCommand: python -m apps.service.render_worker
