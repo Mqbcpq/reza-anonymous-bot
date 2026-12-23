@@ -774,6 +774,25 @@ async def run() -> None:
                         )
                     except Exception:
                         log.warning("photo_failure_admin_notice_delivery_failed")
+            elif message.photo:
+                # Never silently fall through to text-only AI for a photo caption:
+                # that would imply the model had actually inspected the image.
+                if not ai_allowed:
+                    sender_notice = "هوش مصنوعی فعلاً توسط مدیر غیرفعال است؛ عکس و کپشن پردازش نشد."
+                elif ai_paused:
+                    sender_notice = "پاسخ‌گویی هوش مصنوعی برای این گفتگو موقتاً متوقف شده است. عکس به مدیر ربات ارسال شد."
+                elif not settings.gemini_api_key:
+                    sender_notice = (
+                        "عکس به مدیر ربات رسید، اما تحلیل عکس فعال نیست؛ "
+                        "کلید Gemini برای پردازش تصویر تنظیم نشده است. کپشن به‌تنهایی به‌جای تحلیل عکس پردازش نشد."
+                    )
+                else:
+                    sender_notice = "پردازش عکس در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کن."
+                await bot.send_message(message.from_user.id, sender_notice)
+                log.warning(
+                    "photo_ai_unavailable ai_enabled=%s ai_paused=%s gemini_configured=%s",
+                    ai_allowed, ai_paused, bool(settings.gemini_api_key),
+                )
             elif gemini_ready and (message.voice or message.audio):
                 try:
                     audio_message = message.voice or message.audio
