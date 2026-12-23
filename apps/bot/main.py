@@ -80,6 +80,18 @@ async def run() -> None:
     bot = Bot(settings.bot_token.get_secret_value(), session=bot_session)
     dp = Dispatcher()
 
+    # Aggregate latency telemetry only: never log message text, user IDs, or payloads.
+    async def update_timing_middleware(handler, event, data):
+        started_at = time.perf_counter()
+        update_kind = type(event).__name__
+        try:
+            return await handler(event, data)
+        finally:
+            elapsed_ms = (time.perf_counter() - started_at) * 1000
+            log.info("update_processed type=%s duration_ms=%.1f", update_kind, elapsed_ms)
+
+    dp.update.outer_middleware(update_timing_middleware)
+
     async def send_ai_response(chat_id: int, text: str) -> None:
         """Deliver an AI answer as as many Telegram messages as needed."""
         chunks = split_telegram_text(text)
