@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     redis_url: SecretStr | None = None
     webhook_secret: SecretStr | None = None
     dashboard_api_token: SecretStr | None = None
-    rate_limit_per_hour: int = Field(default=20, ge=1, le=500)
+    rate_limit_per_hour: int = Field(default=500, ge=1, le=500)
     market_api_base: str | None = None
     notrack_api_key: SecretStr | None = None
     nvidia_api_key: SecretStr | None = None
