@@ -10,7 +10,13 @@ class Database:
     async def connect(self) -> None:
         self.pool = await asyncpg.create_pool(
             self.settings.database_url.get_secret_value(),
-            min_size=1, max_size=5, command_timeout=15, ssl="require",
+            # Keep a small idle footprint while allowing concurrent Telegram
+            # handlers to use the database without waiting behind five slots.
+            min_size=1,
+            max_size=10,
+            max_inactive_connection_lifetime=300,
+            command_timeout=15,
+            ssl="require",
         )
 
     async def close(self) -> None:
@@ -66,10 +72,18 @@ class Database:
         return row is not None
 
     async def check_rate(self, sender_fingerprint: str, limit: int) -> bool:
+        # The rate check only needs to know whether the threshold was reached.
+        # Stop the indexed scan at `limit` instead of counting every matching row.
         row = await self.require_pool().fetchrow(
-            """SELECT count(*) AS n FROM message_events
-               WHERE sender_fingerprint=$1 AND created_at > now() - interval '1 hour'""",
-            sender_fingerprint,
+            """SELECT count(*) AS n
+               FROM (
+                   SELECT 1
+                   FROM message_events
+                   WHERE sender_fingerprint=$1
+                     AND created_at > now() - interval '1 hour'
+                   LIMIT $2
+               ) AS recent_events""",
+            sender_fingerprint, limit,
         )
         return int(row["n"]) < limit
 
