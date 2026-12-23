@@ -126,7 +126,7 @@ async def _post_with_retries(
             except TypeError as exc:
                 # Keep compatibility with lightweight test/custom clients that
                 # implement post() without httpx's optional timeout keyword.
-                if timeout is None or "unexpected keyword argument 'timeout'" not in str(exc):
+                if "unexpected keyword argument 'timeout'" not in str(exc):
                     raise
                 response = await client.post(url, headers=headers, json=payload)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
