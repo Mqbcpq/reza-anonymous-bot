@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     ai_provider: str = "auto"
     nvidia_api_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "nvidia/llama-3.1-nemotron-ultra-253b-v1"
-    nvidia_vision_model: str = "nvidia/nemotron-nano-12b-v2-vl"
+    nvidia_vision_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     notrack_model: str = "notrack-uncensored"
     ai_temperature: float = Field(default=0.35, ge=0, le=1.5)
     ai_max_tokens: int = Field(default=4096, ge=128, le=8192)
