@@ -121,6 +121,7 @@ async def _post_with_retries(
 ) -> httpx.Response:
     for attempt in range(MAX_ATTEMPTS):
         try:
+            request_started_at = asyncio.get_running_loop().time()
             try:
                 response = await client.post(url, headers=headers, json=payload, timeout=timeout)
             except TypeError as exc:
@@ -143,6 +144,11 @@ async def _post_with_retries(
             await asyncio.sleep(delay)
             continue
 
+        request_elapsed_ms = (asyncio.get_running_loop().time() - request_started_at) * 1000
+        log.info(
+            "ai_http_request provider=%s status=%s duration_ms=%.1f attempt=%s",
+            label, response.status_code, request_elapsed_ms, attempt + 1,
+        )
         if response.status_code not in RETRYABLE_STATUS_CODES:
             return response
 
