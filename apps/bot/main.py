@@ -520,10 +520,19 @@ async def run() -> None:
         ]
         for index, row in enumerate(rows, start=(page - 1) * size + 1):
             uid = int(row["user_id"])
+            try:
+                chat = await bot.get_chat(uid)
+                username = chat.username
+            except Exception:
+                username = None
+            if username:
+                import html
+                label = "@" + html.escape(username)
+            else:
+                label = "بدون یوزرنیم قابل مشاهده"
             lines.extend([
-                f"👤 <b>کاربر {index}</b> · <a href=\"tg://user?id={uid}\">پروفایل</a>",
-                f"🆔 <code>{uid}</code>",
-                f"📅 ثبت: {row['created_at']:%Y-%m-%d}",
+                f"👤 <b>{index}.</b> {label}",
+                f'🔗 <a href="tg://user?id={uid}">باز کردن پروفایل</a>',
                 "",
             ])
         if not rows:
