@@ -128,6 +128,7 @@ async def run() -> None:
         BotCommand(command="removechannel", description="حذف کانال"),
         BotCommand(command="favorite", description="افزودن به علاقه‌مندی"),
         BotCommand(command="unfavorite", description="حذف از علاقه‌مندی"),
+        BotCommand(command="users", description="فهرست کاربران ثبت‌شده"),
         BotCommand(command="favorites", description="فهرست علاقه‌مندی‌ها"),
         BotCommand(command="archive", description="بایگانی پیام"),
         BotCommand(command="unarchive", description="خروج از بایگانی"),
@@ -485,7 +486,36 @@ async def run() -> None:
     async def unarchive_message(message: Message) -> None:
         await update_inbox_flag(message, "archived", False)
 
-    @dp.message(Command("favorites"))
+    @dp.message(Command("users"))
+    async def list_users(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        parts = (message.text or "").split()
+        try:
+            page = int(parts[1]) if len(parts) > 1 else 1
+            if page < 1 or page > 100000:
+                raise ValueError
+        except ValueError:
+            await message.answer("فرمت: /users یا /users 2")
+            return
+        rows = await db.require_pool().fetch(
+            "SELECT user_id, created_at FROM app_users WHERE user_id <> $1 "
+            "ORDER BY created_at DESC, user_id DESC LIMIT 20 OFFSET $2",
+            settings.admin_id, (page - 1) * 20,
+        )
+        total = await db.require_pool().fetchval(
+            "SELECT count(*) FROM app_users WHERE user_id <> $1", settings.admin_id
+        )
+        if not rows:
+            await message.answer("کاربری در این صفحه نیست.")
+            return
+        lines = [f"👥 کاربران ثبت‌شده: {total} | صفحه {page}"]
+        for index, row in enumerate(rows, start=(page - 1) * 20 + 1):
+            lines.append(f"{index}. ID: {row['user_id']} | ثبت: {row['created_at']:%Y-%m-%d}")
+        lines.append(f"صفحه بعد: /users {page + 1}")
+        await message.answer("\\n".join(lines), parse_mode=None)
+
+
     async def list_favorites(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
