@@ -142,6 +142,12 @@ async def run() -> None:
         BotCommand(command="warn", description="اخطار به عضو با Reply"),
         BotCommand(command="mute", description="محدودیت ۱۰ دقیقه‌ای با Reply"),
         BotCommand(command="unmute", description="رفع محدودیت با Reply"),
+        BotCommand(command="ban", description="مسدودسازی عضو با Reply"),
+        BotCommand(command="unban", description="رفع مسدودی با شناسه"),
+        BotCommand(command="warnings", description="سوابق اخطار عضو با Reply"),
+        BotCommand(command="poll", description="ساخت نظرسنجی"),
+        BotCommand(command="suggest", description="ارسال پیشنهاد"),
+        BotCommand(command="leaderboard", description="رتبه‌بندی فعالیت گروه"),
     ]
     # Show the complete feature menu to every user; authorization is still enforced by handlers.\n    await bot.set_my_commands(admin_commands, scope=BotCommandScopeDefault())
     # Images are held in RAM for follow-up edits only; expire after 15 minutes.
