@@ -81,6 +81,22 @@ async def admin_market_summary() -> dict:
         raise HTTPException(status_code=503, detail="Market data is unavailable or stale") from exc
 
 
+@app.get("/admin/groups", dependencies=[Depends(require_dashboard_admin)])
+async def admin_groups() -> dict:
+    try:
+        rows = await db.require_pool().fetch(
+            """SELECT g.chat_id, g.title, g.message_count, g.created_at, g.updated_at,
+               COALESCE((g.feature_flags->>'daily_report')::boolean,false) AS daily_report,
+               COALESCE(sum(e.event_count) FILTER (WHERE e.event_type='ai_reply'),0) AS ai_replies,
+               COALESCE(sum(e.event_count) FILTER (WHERE e.event_type='warning'),0) AS warnings
+               FROM bot_groups g LEFT JOIN bot_group_events e ON e.chat_id=g.chat_id
+               GROUP BY g.chat_id ORDER BY g.updated_at DESC LIMIT 100"""
+        )
+        return {"items": [dict(row) for row in rows]}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Group dashboard data is unavailable") from exc
+
+
 @app.get("/admin/channels", dependencies=[Depends(require_dashboard_admin)])
 async def admin_channels() -> dict:
     try:
