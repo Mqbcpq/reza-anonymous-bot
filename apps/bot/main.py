@@ -656,22 +656,12 @@ async def run() -> None:
                 log.warning("sender_identity_notice_delivery_failed")
 
             async def notify_owner_ai_replied() -> None:
-                # AI-handled messages are not retained in the owner's chat.
-                # Remove both the copied user message and its identity annotation.
-                for admin_message_id in (
-                    identity_notice.message_id if identity_notice else None,
-                    copied.message_id,
-                ):
-                    if admin_message_id is None:
-                        continue
-                    try:
-                        await bot.delete_message(settings.admin_id, admin_message_id)
-                    except Exception:
-                        log.warning("ai_handled_admin_message_cleanup_failed")
+                # Keep the original message and sender identity visible to the owner.
                 try:
                     await bot.send_message(
                         settings.admin_id,
-                        "✅ هوش مصنوعی به پیام یک کاربر پاسخ داد؛ محتوای پیام برایت ارسال نشد.",
+                        "✅ هوش مصنوعی به این پیام پاسخ داد.",
+                        reply_to_message_id=copied.message_id,
                     )
                 except Exception:
                     log.warning("ai_reply_admin_notice_delivery_failed")
