@@ -657,23 +657,23 @@ async def run() -> None:
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
-        if await db.is_blocked(recipient_id):
+        if await db.is_blocked(settings.admin_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
         sender_fingerprint = cipher.fingerprint(message.from_user.id)
         try:
             copied = await bot.copy_message(
-                chat_id=recipient_id,
+                chat_id=settings.admin_id,
                 from_chat_id=message.chat.id,
                 message_id=message.message_id,
             )
             await db.save_route(
-                recipient_id, copied.message_id,
+                settings.admin_id, copied.message_id,
                 cipher.encrypt_user_id(message.from_user.id),
             )
             await db.add_message_event(
                 sender_fingerprint,
-                cipher.fingerprint(recipient_id),
+                cipher.fingerprint(settings.admin_id),
                 copied.message_id,
             )
             await db.save_inbox_message(
