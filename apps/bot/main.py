@@ -488,7 +488,7 @@ async def run() -> None:
 
     @dp.message(Command("users"))
     async def list_users(message: Message) -> None:
-        if message.from_user.id != settings.admin_id:
+        if message.from_user.id != settings.admin_id or message.chat.type != "private":
             return
         parts = (message.text or "").split()
         try:
@@ -498,24 +498,43 @@ async def run() -> None:
         except ValueError:
             await message.answer("فرمت: /users یا /users 2")
             return
-        rows = await db.require_pool().fetch(
-            "SELECT user_id, created_at FROM app_users WHERE user_id <> $1 "
-            "ORDER BY created_at DESC, user_id DESC LIMIT 20 OFFSET $2",
-            settings.admin_id, (page - 1) * 20,
-        )
-        total = await db.require_pool().fetchval(
+        size = 10
+        pool = db.require_pool()
+        total = await pool.fetchval(
             "SELECT count(*) FROM app_users WHERE user_id <> $1", settings.admin_id
         )
-        if not rows:
-            await message.answer("کاربری در این صفحه نیست.")
+        pages = max(1, (total + size - 1) // size)
+        if page > pages:
+            await message.answer("این صفحه وجود ندارد.")
             return
-        lines = [f"👥 کاربران ثبت‌شده: {total} | صفحه {page}"]
-        for index, row in enumerate(rows, start=(page - 1) * 20 + 1):
-            lines.append(f"{index}. ID: {row['user_id']} | ثبت: {row['created_at']:%Y-%m-%d}")
-        lines.append(f"صفحه بعد: /users {page + 1}")
-        await message.answer("\\n".join(lines), parse_mode=None)
+        rows = await pool.fetch(
+            "SELECT user_id, created_at FROM app_users WHERE user_id <> $1 "
+            "ORDER BY created_at DESC, user_id DESC LIMIT 10 OFFSET $2",
+            settings.admin_id, (page - 1) * size,
+        )
+        lines = [
+            "👥 <b>فهرست کاربران ربات</b>",
+            "━━━━━━━━━━━━━━",
+            f"📊 تعداد: <b>{total}</b>  |  📄 {page} از {pages}",
+            "",
+        ]
+        for index, row in enumerate(rows, start=(page - 1) * size + 1):
+            uid = int(row["user_id"])
+            lines.extend([
+                f"👤 <b>کاربر {index}</b> · <a href=\"tg://user?id={uid}\">پروفایل</a>",
+                f"🆔 <code>{uid}</code>",
+                f"📅 ثبت: {row['created_at']:%Y-%m-%d}",
+                "",
+            ])
+        if not rows:
+            lines.append("هنوز کاربری ثبت نشده است.")
+        if page < pages:
+            lines.append(f"صفحه بعد: /users {page + 1}")
+        if page > 1:
+            lines.append(f"صفحه قبل: /users {page - 1}")
+        await message.answer("\n".join(lines), parse_mode="HTML")
 
-
+    @dp.message(Command("favorites"))
     async def list_favorites(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
             return
