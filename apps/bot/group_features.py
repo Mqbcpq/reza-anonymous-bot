@@ -170,7 +170,22 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             await _ensure_group(db, chat_id)
             await _set_flag(db, chat_id, key, enabled)
             await callback.answer("تنظیم ذخیره شد.")
-            await group_panel(callback.message)
+            flags = await _ensure_group(db, chat_id)
+            rows = []
+            for flag, title in [
+                ("ai_mention", "گفتگوی هوشمند"), ("ai_reply", "پاسخ به Reply"),
+                ("welcome", "خوشامدگویی"), ("goodbye", "خداحافظی"),
+                ("duplicate_guard", "ضدپیام تکراری"), ("flood_guard", "ضدسیل پیام"),
+                ("link_guard", "کنترل لینک"), ("profanity_guard", "فیلتر واژگان"),
+                ("member_approval", "تأیید ورود"),
+            ]:
+                rows.append([InlineKeyboardButton(
+                    text=f"{'🟢' if flags.get(flag) else '⚪'} {title}",
+                    callback_data=f"grp:{flag}:{0 if flags.get(flag) else 1}",
+                )])
+            await callback.message.edit_reply_markup(
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+            )
         except Exception:
             await callback.answer("تغییر تنظیم انجام نشد.", show_alert=True)
 
