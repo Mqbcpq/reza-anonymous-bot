@@ -8,6 +8,7 @@ type Report = { id: number; reporter_user_id: number; route_message_id: number; 
 type Audit = { id: number; actor_user_id: number | null; event_type: string; created_at: string };
 type AdminUser = { user_id: number; created_at: string; last_seen_at: string; blocked: boolean; anonymous_enabled: boolean; broadcast_enabled: boolean };
 type Channel = { channel_id: number; enabled: boolean; created_at: string };
+type Group = { chat_id: number; title: string; message_count: number; daily_report: boolean; ai_replies: number; warnings: number; updated_at: string };
 type MarketSummary = { usd_toman: number; usdt_toman: number; usd_observed_at: string; assets: { symbol: string; price_usd: number; price_toman: number; price_usdt: number; observed_at: string }[] };
 
 function Metric({ label, value }: { label: string; value?: number }) {
@@ -22,6 +23,7 @@ export default async function Home() {
   let reports: Report[] = [];
   let users: AdminUser[] = [];
   let channels: Channel[] = [];
+  let groups: Group[] = [];
   let market: MarketSummary | null = null;
   let audit: Audit[] = [];
   let apiError = "";
@@ -31,13 +33,15 @@ export default async function Home() {
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit"),
       getAdminData<{ items: AdminUser[] }>("users"),
-      getAdminData<{ items: Channel[] }>("channels")
+      getAdminData<{ items: Channel[] }>("channels"),
+      getAdminData<{ items: Group[] }>("groups")
     ]);
     overview = overviewData;
     reports = reportData?.items ?? [];
     audit = auditData?.items ?? [];
     users = userData?.items ?? [];
     channels = channelData?.items ?? [];
+    groups = (await getAdminData<{ items: Group[] }>("groups"))?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
@@ -69,6 +73,13 @@ export default async function Home() {
       <section className="panel"><h2>بازار ارز و رمزارز</h2>
         {market ? <><p>دلار آزاد: {market.usd_toman.toLocaleString("fa-IR")} تومان · تتر: {market.usdt_toman.toLocaleString("fa-IR")} تومان</p><p className="muted">زمان نرخ دلار: {new Date(market.usd_observed_at).toLocaleString("fa-IR")}</p>
           <div className="table-wrap"><table><thead><tr><th>دارایی</th><th>قیمت دلاری</th><th>قیمت تومانی</th><th>زمان داده</th></tr></thead><tbody>{market.assets.map(a => <tr key={a.symbol}><td>{a.symbol}</td><td>{a.price_usd.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{a.price_toman.toLocaleString("fa-IR", { maximumFractionDigits: 0 })}</td><td>{new Date(a.observed_at).toLocaleString("fa-IR")}</td></tr>)}</tbody></table></div></> : <p className="muted">داده بازار در دسترس نیست یا قدیمی است.</p>}
+      </section>
+      <section className="panel"><h2>مدیریت گروه‌ها</h2>
+        <p className="muted">آمار تجمیعی گروه‌ها؛ متن پیام‌های گروه در این داشبورد ذخیره یا نمایش داده نمی‌شود.</p>
+        <div className="table-wrap"><table><thead><tr><th>گروه</th><th>شناسه</th><th>تعداد پیام</th><th>پاسخ AI</th><th>اخطارها</th><th>گزارش روزانه</th></tr></thead><tbody>
+          {groups.map(g => <tr key={g.chat_id}><td>{g.title || "گروه بدون عنوان"}</td><td>{g.chat_id}</td><td>{g.message_count}</td><td>{g.ai_replies}</td><td>{g.warnings}</td><td>{g.daily_report ? "فعال" : "غیرفعال"}</td></tr>)}
+          {!groups.length && <tr><td colSpan={6}>هنوز گروهی ثبت نشده است؛ ربات را به گروه اضافه و /group_setup را اجرا کنید.</td></tr>}
+        </tbody></table></div>
       </section>
       <section className="panel"><h2>کانال‌های اطلاع‌رسانی</h2>
         <div className="table-wrap"><table><thead><tr><th>شناسه کانال</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>{channels.map(c => <tr key={c.channel_id}><td>{c.channel_id}</td><td>{c.enabled ? "فعال" : "غیرفعال"}</td><td><form action={setChannelEnabled}><input type="hidden" name="channelId" value={c.channel_id}/><input type="hidden" name="enabled" value={c.enabled ? "false" : "true"}/><button className={c.enabled ? "small danger" : "small secondary"} type="submit">{c.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></form></td></tr>)}{!channels.length && <tr><td colSpan={3}>کانالی ثبت نشده است؛ مدیر می‌تواند از دستور /addchannel استفاده کند.</td></tr>}</tbody></table></div>
