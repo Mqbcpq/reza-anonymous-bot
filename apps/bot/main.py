@@ -520,18 +520,22 @@ async def run() -> None:
         ]
         for index, row in enumerate(rows, start=(page - 1) * size + 1):
             uid = int(row["user_id"])
+            import html
+            name = ""
+            username = None
             try:
                 chat = await bot.get_chat(uid)
+                name = " ".join(part for part in (chat.first_name, chat.last_name) if part)
                 username = chat.username
             except Exception:
-                username = None
-            if username:
-                import html
-                label = "@" + html.escape(username)
-            else:
-                label = "بدون یوزرنیم قابل مشاهده"
+                pass
+            label = html.escape(name) if name else "نام در دسترس نیست"
+            handle = "@" + html.escape(username) if username else "بدون یوزرنیم قابل مشاهده"
+            joined = row["created_at"]
             lines.extend([
-                f"👤 <b>{index}.</b> {label}",
+                f"👤 <b>{index}. {label}</b>",
+                f"🆔 {handle}",
+                f"📅 اولین ثبت: {joined:%Y-%m-%d}" if joined else "📅 تاریخ نامشخص",
                 f'🔗 <a href="tg://user?id={uid}">باز کردن پروفایل</a>',
                 "",
             ])
