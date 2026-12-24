@@ -458,22 +458,32 @@ def register_group_handlers(dp, bot, db, settings) -> None:
         await message.answer(f"نتیجه بررسی: {labels.get(status,status)}\n{reason}\nاین بررسی تضمین امنیت کامل لینک نیست.")
     @dp.message(F.chat.type.in_({"group", "supergroup"}))
     async def group_message(message: Message) -> None:
-        if not message.from_user or message.from_user.is_bot:
-            return
-        chat_id, user_id = message.chat.id, message.from_user.id
+        # Count every group message, including messages sent on behalf of a channel
+        # (Telegram sets sender_chat and leaves from_user empty for those).
+        chat_id = message.chat.id
         flags = await _ensure_group(db, chat_id)
         await db.require_pool().execute(
             """UPDATE bot_groups SET title=$2, message_count=message_count+1,
                updated_at=now() WHERE chat_id=$1""", chat_id, (message.chat.title or "")[:200],
         )
         await _event(db, chat_id, "message")
-        await db.require_pool().execute(
-            """INSERT INTO bot_group_points(chat_id,user_id,points,last_active_at)
-               VALUES($1,$2,1,now())
-               ON CONFLICT(chat_id,user_id) DO UPDATE
-               SET points=bot_group_points.points+1,last_active_at=now()""",
-            chat_id, user_id,
+        if message.from_user and message.from_user.is_bot:
+            return
+        user_id = (
+            message.from_user.id if message.from_user
+            else message.sender_chat.id if message.sender_chat
+            else None
         )
+        if user_id is None:
+            return
+        if message.from_user:
+            await db.require_pool().execute(
+                """INSERT INTO bot_group_points(chat_id,user_id,points,last_active_at)
+                   VALUES($1,$2,1,now())
+                   ON CONFLICT(chat_id,user_id) DO UPDATE
+                   SET points=bot_group_points.points+1,last_active_at=now()""",
+                chat_id, user_id,
+            )
         if message.new_chat_members and flags.get("welcome"):
             names = ", ".join(m.full_name for m in message.new_chat_members[:5])
             await message.answer(f"خوش آمدید {names} 🌟")
@@ -501,7 +511,7 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             return
         window.append((now, digest))
         recent = [stamp for stamp, _ in window if now - stamp <= FLOOD_WINDOW]
-        if flags.get("flood_guard") and len(recent) >= FLOOD_LIMIT:
+        if message.from_user and flags.get("flood_guard") and len(recent) >= FLOOD_LIMIT:
             try:
                 await message.delete()
                 count = await _warn(db, chat_id, user_id, "flood")
@@ -510,7 +520,7 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             except (TelegramBadRequest, TelegramForbiddenError):
                 log.info("group_flood_action_unavailable chat_id=%s", chat_id)
             return
-        if flags.get("link_guard") and URL_RE.search(text_value) and not await _is_admin(bot, chat_id, user_id):
+        if message.from_user and flags.get("link_guard") and URL_RE.search(text_value) and not await _is_admin(bot, chat_id, user_id):
             for url in URL_RE.findall(text_value)[:3]:
                 status, reason = await _check_url_reputation(url, settings)
                 if status == "malicious":
@@ -522,7 +532,7 @@ def register_group_handlers(dp, bot, db, settings) -> None:
                     except (TelegramBadRequest, TelegramForbiddenError): pass
                     return
                 if status == "suspicious": await message.reply("⚠️ لینک نشانه‌های مشکوک دارد. " + reason)
-        if flags.get("profanity_guard") and any(word in text_value.casefold() for word in BAD_WORDS):
+        if message.from_user and flags.get("profanity_guard") and any(word in text_value.casefold() for word in BAD_WORDS):
             if not await _is_admin(bot, chat_id, user_id):
                 try:
                     await message.delete()
@@ -533,6 +543,8 @@ def register_group_handlers(dp, bot, db, settings) -> None:
                     pass
                 return
 
+        if not text_value:
+            return
         me = await bot.get_me()
         mentioned = f"@{me.username}".casefold() in text_value.casefold() if me.username else False
         replied_to_bot = bool(
