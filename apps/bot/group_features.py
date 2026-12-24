@@ -148,6 +148,23 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             )
             log.info("group_bot_added chat_id=%s", chat.id)
 
+    @dp.message(Command("group_ping"))
+    async def group_ping(message: Message) -> None:
+        # Diagnostic command: intentionally avoids database and AI dependencies.
+        if message.chat.type not in {"group", "supergroup"}:
+            return
+        try:
+            me = await bot.get_me()
+            await message.answer(
+                "🟢 پیام گروه به ربات می‌رسد.\n"
+                f"ربات: @{me.username or 'بدون‌نام'}\n"
+                "اگر AI جواب نمی‌دهد، مشکل از تنظیمات/سرویس AI است؛ نه دریافت پیام گروه."
+            )
+            log.info("group_ping_received chat_id=%s", message.chat.id)
+        except Exception:
+            log.exception("group_ping_failed chat_id=%s", message.chat.id)
+            raise
+
     @dp.message(Command("group_setup"))
     async def group_setup(message: Message) -> None:
         if message.chat.type not in {"group", "supergroup"}:
