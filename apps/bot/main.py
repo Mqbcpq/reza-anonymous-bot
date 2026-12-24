@@ -130,6 +130,7 @@ async def run() -> None:
         BotCommand(command="unfavorite", description="حذف از علاقه‌مندی"),
         BotCommand(command="users", description="فهرست کاربران ثبت‌شده"),
         BotCommand(command="favorites", description="فهرست علاقه‌مندی‌ها"),
+        BotCommand(command="inbox", description="پیام‌های ذخیره‌شده ورودی"),
         BotCommand(command="archive", description="بایگانی پیام"),
         BotCommand(command="unarchive", description="خروج از بایگانی"),
         BotCommand(command="archived", description="فهرست بایگانی"),
@@ -356,7 +357,7 @@ async def run() -> None:
         await message.answer(
             "حریم خصوصی: این ربات ناشناس نیست. صاحب ربات نام نمایشی، نام کاربری در صورت وجود، "
             "شناسه عددی و لینک پروفایل عمومی فرستنده را می‌بیند. شماره تلفن و ایمیل خودکار دریافت نمی‌شود. "
-            "متن و رسانه پیام‌ها در دیتابیس برنامه ذخیره نمی‌شوند؛ شناسه لازم برای پاسخ به‌صورت "
+            "متن و کپشن پیام‌ها برای صندوق ورودی مدیر به‌صورت دائمی در دیتابیس ذخیره می‌شوند و نسخه اصلی پیام و رسانه در گفت‌وگوی مدیر با ربات باقی می‌ماند؛ شناسه لازم برای پاسخ به‌صورت "
             "رمزگذاری‌شده برای امکان پاسخ‌گویی نگهداری می‌شود تا زمانی که مسیر به‌صورت دستی پاک شود.\n"
             "ارسال متن، عکس، ویدئو، ویس، پیام صوتی، فایل و سند پشتیبانی می‌شود. پیام‌های متنی برای پاسخ‌گویی به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل و ویرایش یا تولید تصویر به Google Gemini فرستاده می‌شوند. "
             "نام و شناسه حساب شما برای مدل ارسال نمی‌شود. پردازش AI در صورت فعال بودن توسط مدیر انجام می‌شود. برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بدهید."
@@ -575,6 +576,33 @@ async def run() -> None:
             lines.append(f"صفحه قبل: /users {page - 1}")
         await message.answer("\n".join(lines), parse_mode="HTML")
 
+    @dp.message(Command("inbox"))
+    async def list_inbox(message: Message) -> None:
+        if message.from_user.id != settings.admin_id:
+            return
+        rows = await db.list_inbox_messages(limit=10)
+        if not rows:
+            await message.answer("هنوز پیام ذخیره‌شده‌ای وجود ندارد.")
+            return
+        await message.answer("📥 آخرین پیام‌های ذخیره‌شده (۱۰ مورد):")
+        for row in rows:
+            try:
+                sender_id = cipher.decrypt_user_id(row["encrypted_sender_id"])
+                sender = f'<a href="tg://user?id={sender_id}">مشاهده فرستنده</a>'
+            except Exception:
+                sender = "فرستنده قابل بازیابی نیست"
+            body = (row["body"] or "").strip()
+            if len(body) > 1800:
+                body = body[:1800] + "…"
+            stamp = row["received_at"]
+            stamp_text = stamp.strftime("%Y-%m-%d %H:%M:%S UTC") if stamp else "زمان نامشخص"
+            safe_body = html.escape(body) if body else "محتوای متنی ندارد؛ نسخه اصلی در همین گفت‌وگو با ربات باقی می‌ماند."
+            await message.answer(
+                f'🗂 <b>پیام #{row["id"]}</b> · {html.escape(row["content_type"])}\n'
+                f'🕒 {stamp_text}\n👤 {sender}\n\n{safe_body}',
+                parse_mode="HTML",
+            )
+
     @dp.message(Command("favorites"))
     async def list_favorites(message: Message) -> None:
         if message.from_user.id != settings.admin_id:
@@ -629,17 +657,23 @@ async def run() -> None:
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
         # Existing users must see the identity disclosure once before any message is forwarded.
-        if not await db.identity_notice_seen(message.from_user.id):
+        if not await db.identity_notice_seen(message.from_user.id) or not await db.message_storage_notice_seen(message.from_user.id):
             await message.answer(
-                "توجه 🖌️\nبرای حفظ امنیت و شفافیت، مشخصات عمومی حساب کاربری شما (نام نمایشی، "
-                "نام کاربری در صورت وجود، شناسه عددی و لینک پروفایل تلگرام) همراه پیام برای من، "
-                "صاحب ربات، ارسال می‌شود. شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود.\n"\
-                "در صورت فعال بودن دستیار، متن پیام برای پردازش به ارائه‌دهنده تنظیم‌شده (NVIDIA یا NoTrack) و عکس‌ها برای تحلیل یا ویرایش به Google Gemini فرستاده می‌شوند. اطلاعات حساب شما برای مدل‌ها ارسال نمی‌شود.  برای درخواست توقف پردازش AI یا حذف اطلاعات، به صاحب ربات پیام بده.\nلطفاً پیام خود را مجدداً ارسال کنید."
+                "اطلاعیه حریم خصوصی 🛡️\\n"
+                "این ربات ناشناس نیست. صاحب ربات مشخصات عمومی حساب شما و پیام‌های ارسالی را می‌بیند. "
+                "متن و کپشن پیام‌ها برای نمایش در صندوق ورودی مدیر به‌صورت دائمی در پایگاه داده ذخیره می‌شوند؛ "
+                "نسخه اصلی پیام و رسانه نیز در گفت‌وگوی خصوصی مدیر با ربات باقی می‌ماند. "
+                "شناسه فرستنده برای امکان پاسخ‌گویی به‌صورت رمزگذاری‌شده نگهداری می‌شود. "
+                "شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود. "
+                "در صورت فعال بودن AI، متن یا رسانه ممکن است برای پردازش به سرویس مربوط ارسال شود. "
+                "برای درخواست حذف پیام‌های ذخیره‌شده یا توقف پردازش، با صاحب ربات تماس بگیرید.\\n"
+                "اگر با این شرایط موافقی، پیام بعدی‌ات را دوباره ارسال کن."
             )
             await db.add_audit(message.from_user.id, "identity_notice_seen")
-            await message.answer("حالا می‌توانی مستقیم پیامت را بفرستی.")
+            await db.add_audit(message.from_user.id, "message_storage_notice_seen")
+            await message.answer("اطلاعیه نمایش داده شد؛ برای ارسال، پیام را دوباره بفرست.")
             return
-        recipient_id = settings.admin_id
+
         if await db.is_blocked(recipient_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
@@ -658,6 +692,18 @@ async def run() -> None:
                 sender_fingerprint,
                 cipher.fingerprint(recipient_id),
                 copied.message_id,
+            )
+            await db.save_inbox_message(
+                encrypted_sender_id=cipher.encrypt_user_id(message.from_user.id),
+                telegram_message_id=message.message_id,
+                admin_copy_message_id=copied.message_id,
+                content_type=(
+                    "photo" if message.photo else "video" if message.video else
+                    "voice" if message.voice else "audio" if message.audio else
+                    "document" if message.document else "sticker" if message.sticker else
+                    "animation" if message.animation else "text" if message.text else "other"
+                ),
+                body=message.text or message.caption or "",
             )
             # Keep sender details compact and attached to the forwarded message.
             import html
