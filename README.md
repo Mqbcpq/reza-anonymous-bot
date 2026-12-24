@@ -39,6 +39,17 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Additive Neon schema migrations; the existing legacy tables are retained.
 - GitHub Actions syntax compilation and privacy unit tests.
 
+## Group features
+- Add the bot to a Telegram group, grant administrator rights (delete messages and restrict members), then run `/group_setup` as a group administrator.
+- `/group_panel` configures AI mention/reply, welcome/leave notices, duplicate/flood guards, link checks, and profanity filtering per group. Destructive automatic filters are off by default.
+- AI replies only when mentioned or when a member replies to the bot. Group image analysis uses the configured NVIDIA vision endpoint and requires `NVIDIA_API_KEY`; the text AI master switch `/ai_on` must also be enabled by the bot owner.
+- Moderation commands: `/warn`, `/mute`, `/unmute`, `/ban`, `/unban <user_id>`, and `/warnings` (admin-only).
+- Group tools: `/poll question | option 1 | option 2`, `/suggest text`, `/leaderboard`, and `/group_stats`.
+- `/checklink URL` performs basic URL risk heuristics. Confirmed URLhaus matching requires an optional `URLHAUS_AUTH_KEY` repository secret. Heuristic results are not proof that a URL is malicious or safe.
+- Enable daily aggregate reports per group with `/group_daily_on`; disable with `/group_daily_off`. GitHub Actions sends enabled reports at 20:00 UTC. Delivery is best-effort because scheduled Actions are not guaranteed.
+- The admin dashboard includes a multi-group metrics table. The dashboard/API must be separately deployed and configured to be reachable.
+- Group message bodies are not persisted by these features; only aggregate event counts, group settings, warning records, and activity points are stored.
+
 ## Privacy model
 - The bot is not anonymous: senders are told before forwarding that the owner receives their public Telegram profile fields.
 - The owner receives sender display name, username when available, numeric Telegram ID, and a profile link alongside each forwarded message.
@@ -56,7 +67,8 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - `ENCRYPTION_KEY` (Fernet key; keep private)
 - `ADMIN_ID` (numeric Telegram user ID)
 - `NVIDIA_API_KEY` (optional; preferred for text chat when `AI_PROVIDER=auto`)\n- `AI_PROVIDER` (`auto`, `nvidia`, or `notrack`; default `auto`)\n- `NVIDIA_MODEL` (default `nvidia/llama-3.1-nemotron-ultra-253b-v1`; set this to a model available to your NVIDIA account)\n- `NOTRACK_API_KEY` (fallback provider when NVIDIA is not configured, or use `AI_PROVIDER=notrack`)
-- `GEMINI_API_KEY` (optional; required only for image understanding, editing, and generation)
+- `GEMINI_API_KEY` (optional; required only for the existing private-chat image/audio features)
+- `URLHAUS_AUTH_KEY` (optional; enables URLhaus reputation lookups for group links)
 - `GEMINI_VISION_MODEL` (optional; defaults to `gemini-3.8-flash`)
 - `GEMINI_IMAGE_MODEL` (optional; defaults to `gemini-3.1-flash-image`)
 - `REPLY_ROUTE_TTL_DAYS` (optional; defaults to 7)
