@@ -134,7 +134,6 @@ async def _send_daily_reports(bot, db) -> None:
             try: await bot.send_message(int(row['chat_id']), f"📊 گزارش روزانه {row['title']}\nپیام‌ها: {row['messages']}\nپاسخ‌های AI: {row['ai_replies']}\nاخطارها: {row['warnings']}")
             except Exception: log.info('daily_group_report_delivery_failed')
 def register_group_handlers(dp, bot, db, settings) -> None:
-    asyncio.create_task(_send_daily_reports(bot, db), name='group-daily-reports')
     @dp.my_chat_member()
     async def group_membership(update) -> None:
         chat = update.chat
