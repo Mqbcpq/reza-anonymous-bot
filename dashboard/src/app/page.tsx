@@ -28,7 +28,7 @@ export default async function Home() {
   let audit: Audit[] = [];
   let apiError = "";
   try {
-    const [overviewData, reportData, auditData, userData, channelData] = await Promise.all([
+    const [overviewData, reportData, auditData, userData, channelData, groupData] = await Promise.all([
       getAdminData<Overview>("overview"),
       getAdminData<{ items: Report[] }>("moderation/reports"),
       getAdminData<{ items: Audit[] }>("audit"),
@@ -41,7 +41,7 @@ export default async function Home() {
     audit = auditData?.items ?? [];
     users = userData?.items ?? [];
     channels = channelData?.items ?? [];
-    groups = (await getAdminData<{ items: Group[] }>("groups"))?.items ?? [];
+    groups = groupData?.items ?? [];
   } catch {
     apiError = "اتصال به API برقرار نشد؛ تنظیمات سرور یا وضعیت API را بررسی کنید.";
   }
