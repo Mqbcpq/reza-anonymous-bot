@@ -19,6 +19,7 @@ from core.market import MarketProvider
 from core.ai import generate_reply, generate_vision_reply, generate_audio_transcription
 from services.ai_features import AITask, build_task_prompt
 from core.artifacts import is_image_request, is_image_edit_request, is_file_request, requested_file_name, make_text_file, extract_document_text_from_path, generate_image_with_gemini
+from apps.bot.group_features import register_group_handlers
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("reza.bot")
@@ -79,6 +80,7 @@ async def run() -> None:
         log.info("telegram_local_api_enabled")
     bot = Bot(settings.bot_token.get_secret_value(), session=bot_session)
     dp = Dispatcher()
+    register_group_handlers(dp, bot, db, settings)
 
     # Aggregate latency telemetry only: never log message text, user IDs, or payloads.
     async def update_timing_middleware(handler, event, data):
