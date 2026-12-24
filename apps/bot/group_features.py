@@ -48,7 +48,7 @@ WINDOWS: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 FLOOD_LIMIT = 7
 FLOOD_WINDOW = 8.0
 DUPLICATE_WINDOW = 90.0
-URL_RE = re.compile(r"https?://[^\\s<>]+|t\\.me/[^\\s<>]*|www\\.[^\\s<>]+", re.I)
+URL_RE = re.compile(r"https?://[^\s<>]+|t\.me/[^\s<>]*|www\.[^\s<>]+", re.I)
 BAD_WORDS = {"کیر", "کص", "کسکش", "جنده", "مادرجنده"}
 
 async def _ensure_group(db, chat_id: int) -> dict:
