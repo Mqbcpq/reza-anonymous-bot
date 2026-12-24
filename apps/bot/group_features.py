@@ -35,10 +35,10 @@ FEATURES = [
 ]
 DEFAULT_FLAGS = {
     "ai_mention": True, "ai_reply": True, "welcome": True, "goodbye": True,
-    "duplicate_guard": True, "flood_guard": True, "link_guard": False,
+    "duplicate_guard": False, "flood_guard": False, "link_guard": False,
     "profanity_guard": False, "member_approval": False,
 }
-WINDOWS: dict[int, deque[tuple[float, str]]] = defaultdict(deque)
+WINDOWS: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 FLOOD_LIMIT = 7
 FLOOD_WINDOW = 8.0
 DUPLICATE_WINDOW = 90.0
@@ -246,6 +246,120 @@ def register_group_handlers(dp, bot, db, settings) -> None:
         except (TelegramBadRequest, TelegramForbiddenError):
             await message.answer("برداشتن محدودیت انجام نشد؛ دسترسی ربات را بررسی کن.")
 
+
+    @dp.message(Command("ban"))
+    async def group_ban(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"} or not message.reply_to_message:
+            await message.answer("برای مسدودسازی، روی پیام عضو Reply کن و /ban را بفرست.")
+            return
+        if not message.from_user or not await _is_admin(bot, message.chat.id, message.from_user.id):
+            await message.answer("فقط مدیر گروه می‌تواند عضو را مسدود کند.")
+            return
+        target = message.reply_to_message.from_user
+        if not target or target.is_bot or await _is_admin(bot, message.chat.id, target.id):
+            await message.answer("این عضو قابل مسدودسازی نیست.")
+            return
+        try:
+            await bot.ban_chat_member(message.chat.id, target.id)
+            await _event(db, message.chat.id, "ban")
+            await message.answer(f"عضو {target.full_name} مسدود شد.")
+        except (TelegramBadRequest, TelegramForbiddenError):
+            await message.answer("ربات اجازه مسدودسازی این عضو را ندارد.")
+
+    @dp.message(Command("unban"))
+    async def group_unban(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"}:
+            return
+        if not message.from_user or not await _is_admin(bot, message.chat.id, message.from_user.id):
+            await message.answer("فقط مدیر گروه می‌تواند رفع مسدودی کند.")
+            return
+        try:
+            target_id = int((message.text or "").split(maxsplit=1)[1])
+            await bot.unban_chat_member(message.chat.id, target_id, only_if_banned=True)
+            await _event(db, message.chat.id, "unban")
+            await message.answer("مسدودی عضو برداشته شد.")
+        except (ValueError, IndexError):
+            await message.answer("شناسه عددی عضو را وارد کن: /unban 123456789")
+        except (TelegramBadRequest, TelegramForbiddenError):
+            await message.answer("رفع مسدودی انجام نشد.")
+
+    @dp.message(Command("warnings"))
+    async def group_warnings(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"} or not message.reply_to_message:
+            await message.answer("برای دیدن سوابق، روی پیام عضو Reply کن و /warnings را بفرست.")
+            return
+        if not message.from_user or not await _is_admin(bot, message.chat.id, message.from_user.id):
+            await message.answer("فقط مدیر گروه می‌تواند سوابق اخطار را ببیند.")
+            return
+        target = message.reply_to_message.from_user
+        if not target:
+            return
+        rows = await db.require_pool().fetch(
+            """SELECT reason, created_at FROM bot_group_warnings
+               WHERE chat_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 10""",
+            message.chat.id, target.id,
+        )
+        if not rows:
+            await message.answer("برای این عضو اخطاری ثبت نشده است.")
+            return
+        lines = [f"• {row['reason']} — {row['created_at'].strftime('%Y-%m-%d %H:%M UTC')}" for row in rows]
+        await message.answer(f"سوابق اخطار {target.full_name}:\n" + "\n".join(lines))
+
+    @dp.message(Command("poll"))
+    async def group_poll(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"}:
+            return
+        raw = (message.text or "").partition(" ")[2]
+        parts = [part.strip() for part in raw.split("|") if part.strip()]
+        if len(parts) < 3 or len(parts) > 11:
+            await message.answer("ساخت نظرسنجی: /poll سؤال | گزینه اول | گزینه دوم (حداکثر ۱۰ گزینه)")
+            return
+        try:
+            await bot.send_poll(message.chat.id, parts[0][:300], [x[:100] for x in parts[1:]], is_anonymous=True)
+            await _event(db, message.chat.id, "poll_created")
+        except (TelegramBadRequest, TelegramForbiddenError):
+            await message.answer("ساخت نظرسنجی انجام نشد.")
+
+    @dp.message(Command("suggest"))
+    async def group_suggest(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"}:
+            return
+        suggestion = (message.text or "").partition(" ")[2].strip()
+        if not suggestion:
+            await message.answer("فرمت: /suggest متن پیشنهاد")
+            return
+        if len(suggestion) > 1200:
+            await message.answer("پیشنهاد خیلی طولانی است؛ حداکثر ۱۲۰۰ نویسه.")
+            return
+        await bot.send_message(
+            settings.admin_id,
+            f"💡 پیشنهاد گروه\nگروه: {message.chat.title or message.chat.id}\n"
+            f"فرستنده: {message.from_user.full_name if message.from_user else 'نامشخص'}\n\n{suggestion}",
+        )
+        await message.answer("پیشنهاد برای مدیر ربات ارسال شد.")
+        await _event(db, message.chat.id, "suggestion")
+
+    @dp.message(Command("leaderboard"))
+    async def group_leaderboard(message: Message) -> None:
+        if message.chat.type not in {"group", "supergroup"}:
+            return
+        rows = await db.require_pool().fetch(
+            """SELECT user_id, points FROM bot_group_points
+               WHERE chat_id=$1 ORDER BY points DESC LIMIT 10""", message.chat.id,
+        )
+        if not rows:
+            await message.answer("هنوز امتیازی ثبت نشده است.")
+            return
+        lines = []
+        for rank, row in enumerate(rows, 1):
+            try:
+                member = await bot.get_chat_member(message.chat.id, int(row["user_id"]))
+                label = member.user.full_name
+            except Exception:
+                label = f"عضو {row['user_id']}"
+            lines.append(f"{rank}. {label}: {row['points']}")
+        await message.answer("🏆 رتبه‌بندی فعالیت گروه\n" + "\n".join(lines))
+
     @dp.message(F.chat.type.in_({"group", "supergroup"}))
     async def group_message(message: Message) -> None:
         if not message.from_user or message.from_user.is_bot:
@@ -257,6 +371,13 @@ def register_group_handlers(dp, bot, db, settings) -> None:
                updated_at=now() WHERE chat_id=$1""", chat_id, (message.chat.title or "")[:200],
         )
         await _event(db, chat_id, "message")
+        await db.require_pool().execute(
+            """INSERT INTO bot_group_points(chat_id,user_id,points,last_active_at)
+               VALUES($1,$2,1,now())
+               ON CONFLICT(chat_id,user_id) DO UPDATE
+               SET points=bot_group_points.points+1,last_active_at=now()""",
+            chat_id, user_id,
+        )
         if message.new_chat_members and flags.get("welcome"):
             names = ", ".join(m.full_name for m in message.new_chat_members[:5])
             await message.answer(f"خوش آمدید {names} 🌟")
@@ -270,7 +391,7 @@ def register_group_handlers(dp, bot, db, settings) -> None:
         now = time.monotonic()
         text_value = (message.text or message.caption or "").strip()
         digest = hashlib.sha256(text_value.casefold().encode("utf-8")).hexdigest() if text_value else ""
-        window = WINDOWS[chat_id]
+        window = WINDOWS[(chat_id, user_id)]
         while window and now - window[0][0] > max(FLOOD_WINDOW, DUPLICATE_WINDOW):
             window.popleft()
         if digest and flags.get("duplicate_guard") and any(
