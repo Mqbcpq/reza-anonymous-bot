@@ -36,6 +36,43 @@ class Database:
             "DELETE FROM message_events WHERE created_at < now() - interval '7 days'"
         )
 
+    async def message_storage_notice_seen(self, user_id: int) -> bool:
+        row = await self.require_pool().fetchrow(
+            "SELECT 1 FROM audit_events WHERE actor_user_id=$1 AND event_type='message_storage_notice_seen' LIMIT 1",
+            user_id,
+        )
+        return row is not None
+
+    async def save_inbox_message(
+        self, encrypted_sender_id: str, telegram_message_id: int,
+        admin_copy_message_id: int, content_type: str, body: str,
+    ) -> int:
+        row = await self.require_pool().fetchrow(
+            """INSERT INTO inbox_messages(
+                   encrypted_sender_id, telegram_message_id, admin_copy_message_id,
+                   content_type, body
+               ) VALUES($1,$2,$3,$4,$5) RETURNING id""",
+            encrypted_sender_id, telegram_message_id, admin_copy_message_id,
+            content_type[:40], body,
+        )
+        return int(row["id"])
+
+    async def list_inbox_messages(self, limit: int = 10) -> list[dict]:
+        rows = await self.require_pool().fetch(
+            """SELECT id, encrypted_sender_id, telegram_message_id,
+                      admin_copy_message_id, content_type, body, received_at
+               FROM inbox_messages ORDER BY received_at DESC, id DESC LIMIT $1""",
+            max(1, min(limit, 30)),
+        )
+        return [
+            {"id": int(r["id"]), "encrypted_sender_id": r["encrypted_sender_id"],
+             "telegram_message_id": int(r["telegram_message_id"]),
+             "admin_copy_message_id": int(r["admin_copy_message_id"]),
+             "content_type": r["content_type"], "body": r["body"],
+             "received_at": r["received_at"]}
+            for r in rows
+        ]
+
     async def ensure_user(self, user_id: int) -> None:
         await self.require_pool().execute(
             """INSERT INTO app_users(user_id) VALUES($1)
