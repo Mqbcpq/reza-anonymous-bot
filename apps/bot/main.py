@@ -486,6 +486,34 @@ async def run() -> None:
     async def unarchive_message(message: Message) -> None:
         await update_inbox_flag(message, "archived", False)
 
+    @dp.message(Command("oldmessages"))
+    async def old_messages(message: Message) -> None:
+        if not message.from_user or message.from_user.id != settings.admin_id or message.chat.type != "private":
+            return
+        from core.ai import _CONVERSATIONS
+        import html
+
+        parts = (message.text or "").split()
+        if len(parts) == 1:
+            ids = [k for k, v in list(_CONVERSATIONS.items()) if k.isdigit() and any(x.get("role") == "user" for x in v)]
+            if not ids:
+                await message.answer("📭 هیچ تاریخچه‌ای در حافظه اجرای فعلی نیست.")
+                return
+            await message.answer("📚 تاریخچه‌های موجود (برای مشاهده):\n" + "\n".join("/oldmessages " + k for k in ids[:50]) + ("\nفقط ۵۰ مورد اول." if len(ids) > 50 else ""))
+            return
+        if len(parts) != 2 or not parts[1].isdigit():
+            await message.answer("فرمت: /oldmessages یا /oldmessages 123456")
+            return
+        history = list(_CONVERSATIONS.get(parts[1], []))
+        entries = [x.get("content", "") for x in history if x.get("role") == "user"]
+        if not entries:
+            await message.answer("📭 پیام کاربر در حافظه فعلی پیدا نشد.")
+            return
+        await message.answer("📚 پیام‌های موجود در حافظه (ممکن است شامل پیام‌های جدید هم باشد):")
+        for index, content in enumerate(entries, 1):
+            for chunk in split_telegram_text(content or "بدون متن", 3000):
+                await message.answer(f"📨 پیام {index}\n{chunk}", parse_mode=None)
+
     @dp.message(Command("users"))
     async def list_users(message: Message) -> None:
         if message.from_user.id != settings.admin_id or message.chat.type != "private":
