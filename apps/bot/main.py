@@ -148,6 +148,9 @@ async def run() -> None:
         BotCommand(command="poll", description="ساخت نظرسنجی"),
         BotCommand(command="suggest", description="ارسال پیشنهاد"),
         BotCommand(command="leaderboard", description="رتبه‌بندی فعالیت گروه"),
+        BotCommand(command="checklink", description="بررسی اعتبار لینک"),
+        BotCommand(command="group_daily_on", description="فعال‌سازی گزارش روزانه"),
+        BotCommand(command="group_daily_off", description="خاموش‌کردن گزارش روزانه"),
     ]
     # Show the complete feature menu to every user; authorization is still enforced by handlers.\n    await bot.set_my_commands(admin_commands, scope=BotCommandScopeDefault())
     # Images are held in RAM for follow-up edits only; expire after 15 minutes.
