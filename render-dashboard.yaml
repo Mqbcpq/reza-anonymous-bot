@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: reza-admin-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn apps.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: DASHBOARD_API_TOKEN
+        fromGroup: reza-dashboard-secrets
+  - type: web
+    name: reza-admin-dashboard
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: dashboard
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_TRUST_HOST
+        value: "true"
+      - key: AUTH_GOOGLE_ID
+        sync: false
+      - key: AUTH_GOOGLE_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: DASHBOARD_API_URL
+        sync: false
+      - key: DASHBOARD_API_TOKEN
+        fromGroup: reza-dashboard-secrets
+envVarGroups:
+  - name: reza-dashboard-secrets
+    envVars:
+      - key: DASHBOARD_API_TOKEN
+        generateValue: true
