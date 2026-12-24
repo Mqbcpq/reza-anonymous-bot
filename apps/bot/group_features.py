@@ -48,7 +48,7 @@ WINDOWS: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 FLOOD_LIMIT = 7
 FLOOD_WINDOW = 8.0
 DUPLICATE_WINDOW = 90.0
-URL_RE = re.compile(r"https?://|t\.me/|www\.", re.I)
+URL_RE = re.compile(r"https?://[^\\s<>]+|t\\.me/[^\\s<>]*|www\\.[^\\s<>]+", re.I)
 BAD_WORDS = {"کیر", "کص", "کسکش", "جنده", "مادرجنده"}
 
 async def _ensure_group(db, chat_id: int) -> dict:
@@ -531,6 +531,9 @@ def register_group_handlers(dp, bot, db, settings) -> None:
                 prompt = re.sub(re.escape(f"@{me.username}"), "", prompt, flags=re.I).strip()
             try:
                 if message.photo:
+                    if not settings.nvidia_api_key:
+                        await message.reply('برای تحلیل تصویر گروه، کلید NVIDIA_API_KEY باید در Secrets تنظیم شود.')
+                        return
                     photo = message.photo[-1]
                     if photo.file_size and photo.file_size > 10 * 1024 * 1024:
                         await message.reply("حجم تصویر برای تحلیل بیش از حد مجاز است.")
