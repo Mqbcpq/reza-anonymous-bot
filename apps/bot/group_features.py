@@ -5,19 +5,25 @@ never persisted here; only bounded counters and keyed hashes are stored.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import ipaddress
+import io
 import logging
 import re
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+import httpx
 
 from aiogram import F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ChatPermissions
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from core.ai import generate_reply
+from core.ai import generate_reply, generate_vision_reply
 
 log = logging.getLogger("reza.groups")
 
@@ -36,7 +42,7 @@ FEATURES = [
 DEFAULT_FLAGS = {
     "ai_mention": True, "ai_reply": True, "welcome": True, "goodbye": True,
     "duplicate_guard": False, "flood_guard": False, "link_guard": False,
-    "profanity_guard": False, "member_approval": False,
+    "profanity_guard": False, "member_approval": False, "daily_report": False,
 }
 WINDOWS: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 FLOOD_LIMIT = 7
@@ -93,7 +99,42 @@ async def _warn(db, chat_id: int, user_id: int, reason: str) -> int:
     )
     return int(row["n"])
 
+SUSPICIOUS_TLDS = {'.zip', '.mov', '.top', '.click', '.work', '.country', '.gq', '.tk'}
+SHORTENERS = {'bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'cutt.ly', 'rb.gy'}
+async def _check_url_reputation(url: str, settings) -> tuple[str, str]:
+    parsed = urlparse(url if '://' in url else 'https://' + url)
+    host = (parsed.hostname or '').lower().rstrip('.')
+    if not host: return 'suspicious', 'دامنه نامعتبر'
+    if host.startswith('xn--') or any(part.startswith('xn--') for part in host.split('.')): return 'suspicious', 'دامنه با حروف مشابه‌نما'
+    try:
+        ipaddress.ip_address(host)
+        return 'suspicious', 'لینک مستقیماً به نشانی IP اشاره می‌کند'
+    except ValueError: pass
+    if host in SHORTENERS: return 'unknown', 'لینک کوتاه‌شده است؛ مقصد نهایی مشخص نیست'
+    if any(host.endswith(tld) for tld in SUSPICIOUS_TLDS): return 'suspicious', 'پسوند دامنه پرریسک است'
+    key = getattr(settings, 'urlhaus_auth_key', None)
+    if key:
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                response = await client.post('https://urlhaus-api.abuse.ch/v1/url/', data={'url': url}, headers={'Auth-Key': key.get_secret_value()})
+            if response.status_code == 200:
+                data = response.json()
+                if data.get('query_status') == 'ok': return 'malicious', 'URLhaus این نشانی را مخرب ثبت کرده است'
+                if data.get('query_status') == 'no_results': return 'clean', 'در URLhaus موردی ثبت نشده است'
+        except Exception: log.warning('urlhaus_lookup_unavailable')
+    return 'unknown', 'اعتبارسنجی قطعی در دسترس نیست'
+async def _send_daily_reports(bot, db) -> None:
+    while True:
+        now = datetime.now(timezone.utc)
+        next_run = now.replace(hour=20, minute=0, second=0, microsecond=0)
+        if next_run <= now: next_run += timedelta(days=1)
+        await asyncio.sleep(max(1, (next_run-now).total_seconds()))
+        rows = await db.require_pool().fetch("SELECT g.chat_id,g.title, COALESCE(sum(e.event_count) FILTER (WHERE e.event_type='message'),0) AS messages, COALESCE(sum(e.event_count) FILTER (WHERE e.event_type='ai_reply'),0) AS ai_replies, COALESCE(sum(e.event_count) FILTER (WHERE e.event_type='warning'),0) AS warnings FROM bot_groups g LEFT JOIN bot_group_events e ON e.chat_id=g.chat_id AND e.event_date=CURRENT_DATE WHERE COALESCE((g.feature_flags->>'daily_report')::boolean,false)=true GROUP BY g.chat_id,g.title")
+        for row in rows:
+            try: await bot.send_message(int(row['chat_id']), f"📊 گزارش روزانه {row['title']}\nپیام‌ها: {row['messages']}\nپاسخ‌های AI: {row['ai_replies']}\nاخطارها: {row['warnings']}")
+            except Exception: log.info('daily_group_report_delivery_failed')
 def register_group_handlers(dp, bot, db, settings) -> None:
+    asyncio.create_task(_send_daily_reports(bot, db), name='group-daily-reports')
     @dp.my_chat_member()
     async def group_membership(update) -> None:
         chat = update.chat
@@ -375,6 +416,30 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             lines.append(f"{rank}. {label}: {row['points']}")
         await message.answer("🏆 رتبه‌بندی فعالیت گروه\n" + "\n".join(lines))
 
+    @dp.message(Command('group_daily_on'))
+    async def group_daily_on(message: Message) -> None:
+        if message.chat.type not in {'group', 'supergroup'}: return
+        if not message.from_user or not await _is_admin(bot, message.chat.id, message.from_user.id):
+            await message.answer('فقط مدیر گروه می‌تواند گزارش روزانه را فعال کند.'); return
+        await _ensure_group(db, message.chat.id)
+        await _set_flag(db, message.chat.id, 'daily_report', True)
+        await message.answer('گزارش روزانه هر روز ساعت ۲۰:۰۰ به وقت UTC ارسال می‌شود.')
+    @dp.message(Command('group_daily_off'))
+    async def group_daily_off(message: Message) -> None:
+        if message.chat.type not in {'group', 'supergroup'}: return
+        if not message.from_user or not await _is_admin(bot, message.chat.id, message.from_user.id):
+            await message.answer('فقط مدیر گروه می‌تواند گزارش روزانه را غیرفعال کند.'); return
+        await _ensure_group(db, message.chat.id)
+        await _set_flag(db, message.chat.id, 'daily_report', False)
+        await message.answer('گزارش روزانه غیرفعال شد.')
+    @dp.message(Command('checklink'))
+    async def group_checklink(message: Message) -> None:
+        if message.chat.type not in {'group', 'supergroup'}: return
+        urls = URL_RE.findall((message.text or '').partition(' ')[2].strip())
+        if not urls: await message.answer('فرمت: /checklink https://example.com'); return
+        status, reason = await _check_url_reputation(urls[0], settings)
+        labels = {'malicious':'مخرب (تأییدشده)','suspicious':'مشکوک','clean':'موردی پیدا نشد','unknown':'نامشخص'}
+        await message.answer(f"نتیجه بررسی: {labels.get(status,status)}\n{reason}\nاین بررسی تضمین امنیت کامل لینک نیست.")
     @dp.message(F.chat.type.in_({"group", "supergroup"}))
     async def group_message(message: Message) -> None:
         if not message.from_user or message.from_user.is_bot:
@@ -429,16 +494,18 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             except (TelegramBadRequest, TelegramForbiddenError):
                 log.info("group_flood_action_unavailable chat_id=%s", chat_id)
             return
-        if flags.get("link_guard") and URL_RE.search(text_value):
-            # Link filtering is opt-in and removes links from non-admin members only.
-            if not await _is_admin(bot, chat_id, user_id):
-                try:
-                    await message.delete()
-                    await _event(db, chat_id, "link_removed")
-                    await message.answer("ارسال لینک در این گروه مجاز نیست.")
-                except (TelegramBadRequest, TelegramForbiddenError):
-                    pass
-                return
+        if flags.get("link_guard") and URL_RE.search(text_value) and not await _is_admin(bot, chat_id, user_id):
+            for url in URL_RE.findall(text_value)[:3]:
+                status, reason = await _check_url_reputation(url, settings)
+                if status == "malicious":
+                    try:
+                        await message.delete()
+                        await _warn(db, chat_id, user_id, "confirmed_malicious_link")
+                        await _event(db, chat_id, "malicious_link_removed")
+                        await message.answer("🚨 لینک مخرب شناسایی‌شده حذف شد. " + reason)
+                    except (TelegramBadRequest, TelegramForbiddenError): pass
+                    return
+                if status == "suspicious": await message.reply("⚠️ لینک نشانه‌های مشکوک دارد. " + reason)
         if flags.get("profanity_guard") and any(word in text_value.casefold() for word in BAD_WORDS):
             if not await _is_admin(bot, chat_id, user_id):
                 try:
@@ -464,9 +531,20 @@ def register_group_handlers(dp, bot, db, settings) -> None:
             if me.username:
                 prompt = re.sub(re.escape(f"@{me.username}"), "", prompt, flags=re.I).strip()
             try:
-                answer, needs_owner = await generate_reply(
-                    settings, prompt, conversation_id=f"group:{chat_id}:{user_id}",
-                )
+                if message.photo:
+                    photo = message.photo[-1]
+                    if photo.file_size and photo.file_size > 10 * 1024 * 1024:
+                        await message.reply("حجم تصویر برای تحلیل بیش از حد مجاز است.")
+                        return
+                    file = await bot.get_file(photo.file_id)
+                    buffer = io.BytesIO()
+                    await bot.download(file, destination=buffer)
+                    answer = await generate_vision_reply(settings, buffer.getvalue(), "image/jpeg", prompt or "این تصویر را توصیف و بررسی کن.")
+                    needs_owner = False
+                else:
+                    answer, needs_owner = await generate_reply(
+                        settings, prompt, conversation_id=f"group:{chat_id}:{user_id}",
+                    )
                 if needs_owner:
                     await message.reply("این درخواست به بررسی مدیر نیاز دارد.")
                 else:
