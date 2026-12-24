@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     notrack_model: str = "notrack-uncensored"
     ai_temperature: float = Field(default=0.35, ge=0, le=1.5)
     ai_max_tokens: int = Field(default=4096, ge=128, le=8192)
+    urlhaus_auth_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_vision_model: str = "gemini-3.8-flash"
     gemini_image_model: str = "gemini-3.1-flash-image"
