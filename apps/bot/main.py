@@ -641,8 +641,10 @@ async def run() -> None:
                 else ""
             )
             identity_text = (
-                f'👤 <a href="tg://user?id={message.from_user.id}">{display_name}</a>'
-                f"{username} · <code>{message.from_user.id}</code>"
+                "╭─ <b>مشخصات فرستنده</b>\n"
+                f'├ 👤 <a href="tg://user?id={message.from_user.id}">{display_name}</a>\n'
+                f"├ 🆔 <code>{message.from_user.id}</code>{username}\n"
+                "╰─ 📨 <b>پیام دریافتی</b>"
             )
             identity_notice = None
             try:
@@ -656,13 +658,21 @@ async def run() -> None:
                 log.warning("sender_identity_notice_delivery_failed")
 
             async def notify_owner_ai_replied() -> None:
-                # Keep the original message and sender identity visible to the owner.
                 try:
-                    await bot.send_message(
-                        settings.admin_id,
-                        "✅ هوش مصنوعی به این پیام پاسخ داد.",
-                        reply_to_message_id=copied.message_id,
-                    )
+                    if identity_notice:
+                        await bot.edit_message_text(
+                            identity_text + "\n\n🤖 <b>وضعیت:</b> پاسخ داده شد",
+                            chat_id=settings.admin_id,
+                            message_id=identity_notice.message_id,
+                            parse_mode="HTML",
+                        )
+                    else:
+                        await bot.send_message(
+                            settings.admin_id,
+                            "🤖 <b>پاسخ هوش مصنوعی ارسال شد.</b>",
+                            parse_mode="HTML",
+                            reply_to_message_id=copied.message_id,
+                        )
                 except Exception:
                     log.warning("ai_reply_admin_notice_delivery_failed")
 
