@@ -578,6 +578,7 @@ async def run() -> None:
 
     @dp.message(Command("inbox"))
     async def list_inbox(message: Message) -> None:
+        import html
         if message.from_user.id != settings.admin_id:
             return
         rows = await db.list_inbox_messages(limit=10)
