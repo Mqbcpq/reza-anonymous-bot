@@ -44,6 +44,7 @@ jobs:
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           NOTRACK_API_KEY: ${{ secrets.NOTRACK_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          URLHAUS_AUTH_KEY: ${{ secrets.URLHAUS_AUTH_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AI_PROVIDER: "notrack"
           NVIDIA_MODEL: "nvidia/llama-3.1-nemotron-ultra-253b-v1"
