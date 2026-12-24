@@ -657,23 +657,6 @@ async def run() -> None:
         if await db.is_blocked(message.from_user.id):
             await message.answer("دسترسی این حساب به ارسال پیام ناشناس مسدود است.")
             return
-        # Existing users must see the identity disclosure once before any message is forwarded.
-        if not await db.identity_notice_seen(message.from_user.id) or not await db.message_storage_notice_seen(message.from_user.id):
-            await message.answer(
-                "اطلاعیه حریم خصوصی 🛡️\\n"
-                "متن و کپشن پیام‌ها برای نگهداری در پایگاه داده ذخیره می‌شوند؛ "
-                "نسخه اصلی پیام و رسانه نیز نگهداری می‌شود. "
-                "شناسه فرستنده برای امکان پاسخ‌گویی به‌صورت رمزگذاری‌شده نگهداری می‌شود. "
-                "شماره تلفن و ایمیل شما به‌طور خودکار دریافت نمی‌شود. "
-                "در صورت فعال بودن AI، متن یا رسانه ممکن است برای پردازش به سرویس مربوط ارسال شود. "
-                "برای درخواست حذف پیام‌های ذخیره‌شده یا توقف پردازش، با صاحب ربات تماس بگیرید.\\n"
-                "اگر با این شرایط موافقی، پیام بعدی‌ات را دوباره ارسال کن."
-            )
-            await db.add_audit(message.from_user.id, "identity_notice_seen")
-            await db.add_audit(message.from_user.id, "message_storage_notice_seen")
-            await message.answer("اطلاعیه نمایش داده شد؛ برای ارسال، پیام را دوباره بفرست.")
-            return
-
         if await db.is_blocked(recipient_id):
             await message.answer("ارسال پیام در حال حاضر در دسترس نیست.")
             return
